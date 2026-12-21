@@ -7,37 +7,48 @@
 <title>Wayfinder · Tsukuba Station</title>
 <link rel="stylesheet" href="style.css">
 <script src="tsukuba-map.js" defer></script>
+<script src="hazard-data.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
 <header class="masthead">
   <div class="brand"><span class="mark" aria-hidden="true"></span> Wayfinder</div>
   <span class="region">Ibaraki <span aria-hidden="true">/</span> Tsukuba</span>
-  <span class="status"><i></i> Drill mode</span>
+  <span class="status"><i></i> Planning preview</span>
   <button type="button" class="guide-link" id="guide">Preparedness <span aria-hidden="true">↗</span></button>
 </header>
 <main class="workspace">
   <div class="map-area">
-    <div class="map" id="map" role="region" tabindex="0" aria-label="Tsukuba Station map. Drag or use arrow keys to pan.">
+    <div class="map" id="map" role="region" tabindex="0" aria-label="Tsukuba Station map. Drag or use arrow keys to pan. Press Enter to select the map center while placing a pin.">
       <canvas id="canvas" aria-hidden="true"></canvas>
       <div class="map-heading"><span class="station-code">TX<span>20</span></span><div><h1>Tsukuba Station</h1><span class="station-ja" lang="ja">つくば駅</span></div></div>
       <div class="north" aria-label="North is up"><span>N</span>↑</div>
       <div class="pins" id="pins"></div>
+      <div class="map-prompt" id="map-prompt" hidden>
+        <span id="pick-instruction"></span><button type="button" id="cancel-pick">Cancel</button>
+      </div>
       <div class="map-controls" aria-label="Map controls">
         <button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-out" aria-label="Zoom out">−</button><button id="reset" aria-label="Center on Tsukuba Station" title="Center on Tsukuba Station">◎</button>
       </div>
       <div class="scale" id="scale" aria-hidden="true"></div>
     </div>
     <footer class="map-footer">
-      <div class="legend" aria-label="Map legend"><span><i class="route-key"></i> Drill route</span><span><i class="closed-key"></i> Simulated closure</span><span><i class="site-key"></i> Drill destination</span></div>
-      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+      <div class="legend" aria-label="Map legend"><span><i class="route-key"></i> Planned route</span><span><i class="closed-key"></i> <span id="hazard-legend">Excluded area or path</span></span><span><i class="site-key"></i> Destination</span></div>
+      <div class="map-sources"><button type="button" id="map-style" aria-pressed="false">GSI basemap</button><a href="https://geoshape.ex.nii.ac.jp/ka/resource/08220.html" target="_blank" rel="noopener noreferrer">CODH boundaries</a><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener noreferrer" id="gsi-credit" hidden>GSI tiles</a></div>
     </footer>
   </div>
   <aside class="panel" aria-label="Route planner">
     <section class="scenario" aria-labelledby="alert-title">
-      <h2 id="alert-title">Heavy rain drill</h2>
-      <p id="alert-text">Simulate a pedestrian closure near Tsukuba Station.</p>
-      <label class="closure-control"><input type="checkbox" id="closure"><span>Simulate path closure</span></label>
+      <h2 id="alert-title">Disaster scenario</h2>
+      <label for="scenario" class="field-label">Hazard layer</label>
+      <select id="scenario">
+        <option value="flood">Flood inundation · MLIT</option>
+        <option value="landslide">Landslide warning areas · MLIT</option>
+        <option value="drill">Station path closure · Simulated</option>
+        <option value="none">No hazard · Compare</option>
+      </select>
+      <p id="alert-text" role="status"></p>
+      <button type="button" id="show-hazard">Show mapped zones</button>
     </section>
     <section class="planner" aria-labelledby="planner-title">
       <h2 id="planner-title">Walking route</h2>
@@ -45,10 +56,22 @@
         <div class="stop"><label for="start">From</label><select id="start"></select></div>
         <div class="stop"><label for="end">To</label><select id="end"></select></div>
       </div>
+      <div class="location-actions">
+        <button type="button" id="locate">Use my location</button>
+        <button type="button" id="pick-start">Pin start</button>
+        <button type="button" id="pick-end">Pin destination</button>
+      </div>
+      <p id="location-status" class="feedback" role="status"></p>
       <div id="result" class="result" aria-live="polite"></div>
+      <div class="save-actions">
+        <button type="button" id="save-route">Save route</button>
+        <button type="button" id="open-route" hidden>Open saved</button>
+        <button type="button" id="clear-route" hidden>Delete saved</button>
+      </div>
+      <p id="save-status" class="feedback" role="status"></p>
     </section>
     <div class="official">
-      <p>Routes, closures, and destination availability are simulated.</p>
+      <p>Planning preview only. Hazard layers show published zones. Check city alerts for current conditions and evacuation instructions.</p>
       <a href="https://www.city.tsukuba.lg.jp/kurashi/anshin/bousai/1000602.html" target="_blank" rel="noopener noreferrer">Tsukuba City hazard maps <span aria-hidden="true">↗</span></a>
     </div>
   </aside>
@@ -59,7 +82,11 @@
   <p>For a real emergency, check Tsukuba City’s evacuation information and follow official instructions.</p>
   <ul>
     <li><a href="https://www.city.tsukuba.lg.jp/kurashi/anshin/bousai/1000602.html" target="_blank" rel="noopener noreferrer">City hazard maps and disaster guide</a></li>
-    <li><a href="https://www.city.tsukuba.lg.jp/material/files/group/4/202503kiji_Eng.pdf" target="_blank" rel="noopener noreferrer">English disaster prevention guide</a></li>
+    <li><a href="https://www.city.tsukuba.lg.jp/material/files/group/4/mape_kizi.pdf" target="_blank" rel="noopener noreferrer">English disaster prevention guide (May 2026)</a></li>
+    <li><a href="https://www.city.tsukuba.lg.jp/material/files/group/4/mape_tizu.pdf" target="_blank" rel="noopener noreferrer">English city hazard map (May 2026)</a></li>
+    <li><a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-A31a-2025.html" target="_blank" rel="noopener noreferrer">MLIT A31a flood inundation areas (2025)</a></li>
+    <li><a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-A33-2025.html" target="_blank" rel="noopener noreferrer">MLIT A33 landslide warning areas (2025)</a></li>
+    <li><a href="https://geoshape.ex.nii.ac.jp/ka/resource/08220.html" target="_blank" rel="noopener noreferrer">CODH Geoshape, 2020 census boundaries</a></li>
   </ul>
 </dialog>
 </body>

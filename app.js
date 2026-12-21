@@ -5,27 +5,49 @@ const canvas = document.querySelector("#canvas");
 const ctx = canvas.getContext("2d");
 const start = document.querySelector("#start");
 const end = document.querySelector("#end");
-const closure = document.querySelector("#closure");
+const scenario = document.querySelector("#scenario");
+const locationStatus = document.querySelector("#location-status");
+const saveStatus = document.querySelector("#save-status");
+const saveButton = document.querySelector("#save-route");
+const openButton = document.querySelector("#open-route");
+const clearButton = document.querySelector("#clear-route");
+const basemap = document.querySelector("#map-style");
+const mapPrompt = document.querySelector("#map-prompt");
+const showHazard = document.querySelector("#show-hazard");
 const result = document.querySelector("#result");
 const notice = document.querySelector("#alert-text");
 const { geometry, nodes, edges, places } = TSUKUBA_MAP;
 
 // OpenStreetMap way used for this fictional closure. Other paths stay open in the drill.
 const closedWay = 884293147;
-const origins = ["station", "bus", "expo"];
-const destinations = ["central", "oshimizu"];
+const destinations = ["central", "oshimizu", "katsuragi", "forest", "kokonoe"];
+const origins = ["station", "bus", "expo", ...destinations];
 const view = { width: 0, height: 0, zoom: 1, x: 0, y: 0 };
 let drag;
 let route;
+let picking;
+let requestedLocation = 0;
+let customPoints = {};
+let showGsi = false;
+const storageKey = "wayfinder-tsukuba-route-v1";
 
 start.replaceChildren(...origins.map(id => new Option(places[id].name, id)));
-end.replaceChildren(...destinations.map(id => new Option(places[id].name, id)), new Option("Nearest drill destination", ""));
+end.replaceChildren(...destinations.map(id => new Option(places[id].name, id)), new Option("Nearest listed destination", ""));
+
+const [west, north, east, south] = TSUKUBA_LAYERS.bounds;
+const insideMap = ([x, y]) => x >= west && x <= east && y >= north && y <= south;
+const published = {
+  flood: { name: "Flood inundation", source: "MLIT A31a · 2025", layer: TSUKUBA_LAYERS.flood },
+  landslide: { name: "Landslide warning areas", source: "MLIT A33 · 2025", layer: TSUKUBA_LAYERS.landslide },
+};
+for (const hazard of Object.values(published)) hazard.blocked = new Set(hazard.layer.blocked);
 
 const adjacency = nodes.map(() => []);
-for (const [a, b, way] of edges) {
+for (const [index, [a, b, way]] of edges.entries()) {
+  if (!insideMap(nodes[a]) || !insideMap(nodes[b])) continue;
   const length = Math.hypot(nodes[b][0] - nodes[a][0], nodes[b][1] - nodes[a][1]);
-  adjacency[a].push({ to: b, length, way });
-  adjacency[b].push({ to: a, length, way });
+  adjacency[a].push({ to: b, length, way, index });
+  adjacency[b].push({ to: a, length, way, index });
 }
 
 class MinQueue {
@@ -61,9 +83,22 @@ class MinQueue {
   }
 }
 
-function findRoute(origin, destination, blockedWay) {
-  const first = places[origin].node;
-  const targets = new Map((destination ? [destination] : destinations).map(id => [places[id].node, id]));
+function resolvePoint(id) {
+  return places[id] || customPoints[id];
+}
+
+function findRoute(origin, destination, mode) {
+  const hazard = published[mode];
+  const from = resolvePoint(origin);
+  if (hazard && blockedPoint(hazard, from)) return null;
+  const first = from.node;
+
+  const targets = new Map();
+  for (const id of destination ? [destination] : destinations) {
+    const point = resolvePoint(id);
+    if (!hazard || !blockedPoint(hazard, point)) targets.set(point.node, id);
+  }
+  if (!targets.size) return null;
   const distance = new Map([[first, 0]]);
   const previous = new Map();
   const queue = new MinQueue();
@@ -78,7 +113,7 @@ function findRoute(origin, destination, blockedWay) {
       return { path: path.reverse(), distance: current.distance, destination: targets.get(current.node) };
     }
     for (const edge of adjacency[current.node]) {
-      if (edge.way === blockedWay) continue;
+      if (hazard?.blocked.has(edge.index) || (mode === "drill" && edge.way === closedWay)) continue;
       const next = current.distance + edge.length;
       if (next >= (distance.get(edge.to) ?? Infinity)) continue;
       distance.set(edge.to, next);
@@ -100,12 +135,27 @@ function meters(distance) {
 }
 
 function updateRoute() {
-  const baseline = findRoute(start.value, end.value, null);
-  route = closure.checked ? findRoute(start.value, end.value, closedWay) : baseline;
-  notice.textContent = closure.checked
-    ? "A pedestrian path north of the station is closed in this drill."
-    : "Simulate a pedestrian closure near Tsukuba Station.";
+  const mode = scenario.value;
+  const hazard = published[mode];
+  const baseline = findRoute(start.value, end.value, "none");
+  route = mode === "none" ? baseline : findRoute(start.value, end.value, mode);
+  let introduction = "No hazard is applied. Use this to compare the routes.";
+  let legend = "Hazard excluded";
+  if (mode === "drill") {
+    introduction = "Simulated closure applied north of Tsukuba Station.";
+    legend = "Simulated closure";
+  } else if (hazard) {
+    introduction = hazard.layer.polygons.length
+      ? `${hazard.name} applied · ${hazard.source}. Paths touching the shaded areas are excluded.`
+      : `${hazard.source} checked. No mapped ${hazard.name.toLowerCase()} overlap this preview area.`;
+    legend = hazard.name;
+  }
+  notice.textContent = introduction;
+  showHazard.hidden = !hazard?.layer.polygons.length;
+  document.querySelector(".map-footer").dataset.scenario = mode;
+  document.querySelector("#hazard-legend").textContent = legend;
   result.classList.toggle("unavailable", !route);
+  saveButton.disabled = !route;
 
   const headline = document.createElement("strong");
   const metrics = document.createElement("p");
@@ -114,26 +164,158 @@ function updateRoute() {
   details.className = "estimate";
   if (route) {
     const minutes = Math.max(1, Math.round(route.distance / 75));
-    headline.textContent = places[route.destination].name;
-    metrics.textContent = `${meters(route.distance)} · ~${minutes} min`;
-    const extra = roundDistance(route.distance) - roundDistance(baseline.distance);
+    headline.textContent = resolvePoint(route.destination).name;
+    metrics.textContent = route.distance ? `${meters(route.distance)} · ~${minutes} min` : "Same mapped point";
     details.textContent = "Estimated walking distance and time";
-    if (closure.checked && baseline.destination !== route.destination) {
-      details.textContent = `Nearest destination changed from ${places[baseline.destination].name}`;
-    } else if (closure.checked && extra > 0) {
-      details.textContent = `${meters(extra)} longer than with the path open`;
+    if (mode !== "none" && baseline?.destination !== route.destination) {
+      details.textContent = "Destination changed after applying the scenario";
+    } else if (mode !== "none" && baseline) {
+      const extra = roundDistance(route.distance) - roundDistance(baseline.distance);
+      details.textContent = extra > 0
+        ? `${meters(extra)} longer with the scenario applied`
+        : "No added distance for these locations";
     }
     result.replaceChildren(headline, metrics, details);
   } else {
-    headline.textContent = "No drill route found";
-    details.textContent = "Try another starting point or destination.";
+    headline.textContent = mode === "none" ? "No route in the mapped area" : "No route found that avoids the selected hazard";
+    if (hazard && blockedPoint(hazard, resolvePoint(start.value))) {
+      details.textContent = "The starting point or its mapped path is in the selected zone. Check official guidance.";
+    } else if (hazard && end.value && blockedPoint(hazard, resolvePoint(end.value))) {
+      details.textContent = "The destination or its mapped path is in the selected zone. Choose another destination.";
+    } else {
+      details.textContent = "Check official guidance or choose another mapped destination.";
+    }
     result.replaceChildren(headline, details);
   }
+
   for (const [id, pin] of destinationPins) {
     pin.setAttribute("aria-pressed", String(id === (end.value || route?.destination)));
   }
+  revealRoute();
   draw();
 }
+
+function nearestPoint(point) {
+  if (!point.every(Number.isFinite) || !insideMap(point)) return null;
+  let closest = null;
+  let distance = 75;
+  for (const [node, [x, y]] of nodes.entries()) {
+    if (!adjacency[node].length) continue;
+    const offset = Math.hypot(point[0] - x, point[1] - y);
+    if (offset > distance) continue;
+    closest = node;
+    distance = offset;
+  }
+  return closest === null ? null : { node: closest, distance };
+}
+
+function setCustomPoint(field, point, name) {
+  const nearest = nearestPoint(point);
+  if (!nearest) {
+    locationStatus.textContent = "Choose a point within the preview area and near a mapped walking path.";
+    return false;
+  }
+  const id = field === start ? "custom-start" : "custom-end";
+  customPoints[id] = { name, point, node: nearest.node };
+  field.querySelector(`option[value="${id}"]`)?.remove();
+  field.add(new Option(name, id));
+  field.value = id;
+  const adjustment = Math.round(nearest.distance);
+  locationStatus.textContent = adjustment >= 5
+    ? `${name} matched to a mapped path ${adjustment} m away.`
+    : `${name} selected.`;
+  return true;
+}
+
+function getSaved() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (!saved || !Array.isArray(saved.endpoints) || saved.endpoints.length !== 2) return null;
+    return saved;
+  } catch {
+    return null;
+  }
+}
+
+function updateSavedControls() {
+  const saved = getSaved();
+  openButton.hidden = !saved;
+  clearButton.hidden = !saved;
+  return saved;
+}
+
+function startPicking(field) {
+  requestedLocation++;
+  picking = field;
+  locationStatus.textContent = "";
+  map.classList.add("picking");
+  mapPrompt.hidden = false;
+  document.querySelector("#pick-instruction").textContent = field === start
+    ? "Pick your start on the map"
+    : "Pick your destination on the map";
+  map.focus();
+  map.scrollIntoView({ block: "nearest" });
+}
+
+function stopPicking() {
+  picking = null;
+  mapPrompt.hidden = true;
+  map.classList.remove("picking");
+}
+
+function viewTransform() {
+  const widthRange = view.width < 600 ? 760 : 1100;
+  const heightRange = view.width < 600 ? 660 : 890;
+  return {
+    scale: Math.min(view.width / widthRange, view.height / heightRange) * view.zoom,
+    centerX: view.width / 2 + view.x,
+    centerY: view.height / 2 + view.y,
+  };
+}
+
+function fitBounds(left, top, right, bottom) {
+  const base = viewTransform().scale / view.zoom;
+  const padding = view.width < 600 ? 65 : 108;
+  const fit = Math.min((view.width - padding) / Math.max(120, right - left),
+    (view.height - padding) / Math.max(120, bottom - top));
+  view.zoom = Math.min(fit / base, 2);
+  const scale = base * view.zoom;
+  view.x = -(left + right) * scale / 2;
+  view.y = -(top + bottom) * scale / 2;
+}
+
+function revealRoute() {
+  if (!view.width || !view.height || !route?.path.length) return;
+  const { scale, centerX, centerY } = viewTransform();
+  const xs = route.path.map(([x]) => x);
+  const ys = route.path.map(([, y]) => y);
+  const [left, top, right, bottom] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  if (left * scale + centerX < 16 || right * scale + centerX > view.width - 16
+      || top * scale + centerY < 16 || bottom * scale + centerY > view.height - 16) {
+    fitBounds(left, top, right, bottom);
+  }
+}
+
+function selectMapPoint(x, y) {
+  const field = picking;
+  const { scale, centerX, centerY } = viewTransform();
+  const name = field === start ? "Pinned start" : "Pinned destination";
+  const point = [(x - centerX) / scale, (y - centerY) / scale];
+  if (setCustomPoint(field, point, name)) {
+    stopPicking();
+    saveStatus.textContent = "";
+    updateRoute();
+    field.focus();
+  } else {
+    document.querySelector("#pick-instruction").textContent = "Pick a point near a mapped path";
+  }
+}
+
+const latitude = 36.08265;
+const longitude = 140.11141;
+const metersPerDegree = 111320;
+const longitudeScale = metersPerDegree * Math.cos(latitude * Math.PI / 180);
+const project = (lat, lon) => [(lon - longitude) * longitudeScale, (latitude - lat) * metersPerDegree];
 
 function trace(path, points, close = false) {
   path.moveTo(points[0], points[1]);
@@ -152,6 +334,71 @@ for (const [a, b, way] of edges) {
   if (way === closedWay) trace(closurePath, [...nodes[a], ...nodes[b]]);
 }
 
+for (const hazard of Object.values(published)) {
+  hazard.path = new Path2D();
+  for (const polygon of hazard.layer.polygons) {
+    for (const ring of polygon) trace(hazard.path, ring, true);
+  }
+}
+
+function inHazard(hazard, [x, y]) {
+  ctx.save();
+  ctx.resetTransform();
+  const inside = ctx.isPointInPath(hazard.path, x, y, "evenodd");
+  ctx.restore();
+  return inside;
+}
+
+function blockedPoint(hazard, point) {
+  return inHazard(hazard, point.point) || inHazard(hazard, nodes[point.node]);
+}
+
+const boundaryPath = new Path2D();
+for (const boundary of TSUKUBA_LAYERS.boundaries) trace(boundaryPath, boundary);
+
+const tileCache = new Map();
+
+function tilePosition(x, y, tileCount) {
+  const lon = x / tileCount * 360 - 180;
+  const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * y / tileCount))) * 180 / Math.PI;
+  return project(lat, lon);
+}
+
+function tileIndex(x, y, tileCount) {
+  const lon = longitude + x / longitudeScale;
+  const lat = (latitude - y / metersPerDegree) * Math.PI / 180;
+  return [
+    Math.floor((lon + 180) / 360 * tileCount),
+    Math.floor((1 - Math.asinh(Math.tan(lat)) / Math.PI) / 2 * tileCount),
+  ];
+}
+
+function drawGsi({ scale, centerX, centerY }) {
+  const zoom = scale >= .75 ? 17 : scale >= .35 ? 16 : 15;
+  const count = 2 ** zoom;
+  const [minX, minY] = tileIndex(-centerX / scale, -centerY / scale, count);
+  const [maxX, maxY] = tileIndex((view.width - centerX) / scale, (view.height - centerY) / scale, count);
+  ctx.save();
+  ctx.filter = "brightness(.56) saturate(.72)";
+  for (let x = minX; x <= maxX; x++) {
+    for (let y = minY; y <= maxY; y++) {
+      const key = `${zoom}/${x}/${y}`;
+      if (!tileCache.has(key)) {
+        const tile = new Image();
+        tile.onload = draw;
+        tile.src = `https://cyberjapandata.gsi.go.jp/xyz/pale/${key}.png`;
+        tileCache.set(key, tile);
+      }
+      const tile = tileCache.get(key);
+      if (!tile.naturalWidth) continue;
+      const [left, top] = tilePosition(x, y, count);
+      const [right, bottom] = tilePosition(x + 1, y + 1, count);
+      ctx.drawImage(tile, left, top, right - left + .5, bottom - top + .5);
+    }
+  }
+  ctx.restore();
+}
+
 function stroke(path, color, width, dash = []) {
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
@@ -167,6 +414,9 @@ const labels = [
   ["Central Park", -54, -288, -1],
   ["Oshimizu Park", 345, 155],
   ["Takezono Park", 542, 524],
+  ["Katsuragi Park", -1275, -456, -1],
+  ["Katsuragi Fureai Forest", -1913, -225],
+  ["Kokonoe Children’s Center", 1665, -182],
   ["Azuma", 389, -300],
   ["Takezono", -30, 480, -1],
   ["Gakuenchuo-dori", -299, 81, 0, -.47],
@@ -191,11 +441,7 @@ function paintLabel(value, x, y, scale, align = 1, rotation = 0) {
 function draw() {
   if (!view.width || !view.height) return;
   const ratio = window.devicePixelRatio || 1;
-  const widthRange = view.width < 600 ? 760 : 1100;
-  const heightRange = view.width < 600 ? 660 : 890;
-  const scale = Math.min(view.width / widthRange, view.height / heightRange) * view.zoom;
-  const centerX = view.width / 2 + view.x;
-  const centerY = view.height / 2 + view.y;
+  const { scale, centerX, centerY } = viewTransform();
 
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.fillStyle = "#20262d";
@@ -216,13 +462,22 @@ function draw() {
   stroke(mapPaths.major, "#68707a", 10);
   stroke(mapPaths.major, "#535b64", 7);
 
+  if (showGsi) drawGsi({ scale, centerX, centerY });
+  stroke(boundaryPath, "#a3abb9a0", 1.3 / scale, [5 / scale, 4 / scale]);
+  const hazard = published[scenario.value];
+  if (hazard) {
+    ctx.fillStyle = scenario.value === "flood" ? "#54adf667" : "#ff98786b";
+    ctx.fill(hazard.path, "evenodd");
+    stroke(hazard.path, scenario.value === "flood" ? "#81cafa" : "#ff9878", 1.4 / scale);
+  }
+
   if (route?.path.length > 1) {
     const path = new Path2D();
     trace(path, route.path.flat());
     stroke(path, "#171f16", 8 / scale);
     stroke(path, "#d8ef87", 4 / scale);
   }
-  if (closure.checked) {
+  if (scenario.value === "drill") {
     stroke(closurePath, "#30211f", 10 / scale);
     stroke(closurePath, "#ff9878", 4 / scale, [7 / scale, 5 / scale]);
   }
@@ -237,13 +492,19 @@ function draw() {
     paintLabel(adjusted[0], adjusted[1], adjusted[2], scale, adjusted[3], adjusted[4]);
   }
 
-  for (const [id, pin] of [...destinationPins, [start.value, startPin]]) {
-    const [x, y] = nodes[places[id].node];
-    pin.style.left = `${x * scale + centerX}px`;
-    pin.style.top = `${y * scale + centerY}px`;
+  customEndPin.hidden = end.value !== "custom-end";
+  const mapPins = [...destinationPins, [start.value, startPin]];
+  if (!customEndPin.hidden) mapPins.push([end.value, customEndPin]);
+  for (const [id, pin] of mapPins) {
+    const [x, y] = nodes[resolvePoint(id).node];
+    const left = x * scale + centerX;
+    const top = y * scale + centerY;
+    pin.hidden = left < 12 || top < 12 || left > view.width - 12 || top > view.height - 12;
+    pin.style.left = `${left}px`;
+    pin.style.top = `${top}px`;
   }
   const scaleBar = document.querySelector("#scale");
-  const interval = scale >= .7 ? 100 : 200;
+  const interval = scale >= .7 ? 100 : scale >= .32 ? 200 : scale >= .14 ? 500 : 1000;
   scaleBar.style.width = `${interval * scale}px`;
   scaleBar.textContent = `${interval} m`;
 }
@@ -256,7 +517,19 @@ const destinationPins = new Map(destinations.map(id => {
   pin.title = places[id].name;
   pin.setAttribute("aria-label", `Route to ${places[id].name}`);
   pin.textContent = "↗";
-  pin.addEventListener("click", () => { end.value = id; updateRoute(); });
+  pin.addEventListener("click", () => {
+    if (picking) {
+      const field = picking;
+      stopPicking();
+      const named = Array.from(field.options).some(option => option.value === id);
+      if (named) field.value = id;
+      else setCustomPoint(field, places[id].point, places[id].name);
+      field.focus();
+    } else {
+      end.value = id;
+    }
+    updateRoute();
+  });
   pins.append(pin);
   return [id, pin];
 }));
@@ -264,42 +537,163 @@ const startPin = document.createElement("span");
 startPin.className = "pin start";
 startPin.setAttribute("aria-hidden", "true");
 pins.append(startPin);
+const customEndPin = document.createElement("span");
+customEndPin.className = "pin custom-end";
+customEndPin.textContent = "↗";
+customEndPin.setAttribute("aria-hidden", "true");
+pins.append(customEndPin);
 
 function pan(dx, dy) {
-  view.x = Math.max(-view.width, Math.min(view.width, view.x + dx));
-  view.y = Math.max(-view.height, Math.min(view.height, view.y + dy));
+  const { scale } = viewTransform();
+  view.x = Math.max(-east * scale, Math.min(-west * scale, view.x + dx));
+  view.y = Math.max(-south * scale, Math.min(-north * scale, view.y + dy));
   draw();
 }
 
 function zoom(multiplier) {
-  view.zoom = Math.max(.65, Math.min(3, view.zoom * multiplier));
+  const previous = view.zoom;
+  view.zoom = Math.max(.14, Math.min(3, view.zoom * multiplier));
+  view.x *= view.zoom / previous;
+  view.y *= view.zoom / previous;
   draw();
 }
 
 map.addEventListener("pointerdown", event => {
   if (event.target.closest("button") || event.button !== 0) return;
-  drag = { x: event.clientX, y: event.clientY, id: event.pointerId };
+  drag = { x: event.clientX, y: event.clientY, id: event.pointerId, travel: 0 };
   map.setPointerCapture(event.pointerId);
   map.classList.add("dragging");
 });
 map.addEventListener("pointermove", event => {
   if (event.pointerId !== drag?.id) return;
-  pan(event.clientX - drag.x, event.clientY - drag.y);
+  const dx = event.clientX - drag.x;
+  const dy = event.clientY - drag.y;
+  drag.travel += Math.hypot(dx, dy);
+  if (!picking || drag.travel > 4) pan(dx, dy);
   drag.x = event.clientX;
   drag.y = event.clientY;
+});
+map.addEventListener("pointerup", event => {
+  if (!picking || event.pointerId !== drag?.id || drag.travel > 4) return;
+  const bounds = map.getBoundingClientRect();
+  selectMapPoint(event.clientX - bounds.left, event.clientY - bounds.top);
 });
 map.addEventListener("lostpointercapture", () => { drag = undefined; map.classList.remove("dragging"); });
 map.addEventListener("keydown", event => {
   if (event.target !== map) return;
+  if (picking && event.key === "Enter") {
+    event.preventDefault();
+    selectMapPoint(view.width / 2, view.height / 2);
+    return;
+  }
+  if (picking && event.key === "Escape") {
+    const field = picking;
+    stopPicking();
+    field.focus();
+    return;
+  }
   const shifts = { ArrowUp: [0, 35], ArrowDown: [0, -35], ArrowLeft: [35, 0], ArrowRight: [-35, 0] };
   if (!Object.hasOwn(shifts, event.key)) return;
   event.preventDefault();
   pan(...shifts[event.key]);
 });
 
-start.addEventListener("change", updateRoute);
-end.addEventListener("change", updateRoute);
-closure.addEventListener("change", updateRoute);
+function changePlan() {
+  requestedLocation++;
+  stopPicking();
+  locationStatus.textContent = "";
+  saveStatus.textContent = "";
+  updateRoute();
+}
+
+start.addEventListener("change", changePlan);
+end.addEventListener("change", changePlan);
+scenario.addEventListener("change", changePlan);
+document.querySelector("#pick-start").addEventListener("click", () => startPicking(start));
+document.querySelector("#pick-end").addEventListener("click", () => startPicking(end));
+document.querySelector("#cancel-pick").addEventListener("click", () => {
+  const field = picking;
+  stopPicking();
+  field.focus();
+});
+document.querySelector("#locate").addEventListener("click", () => {
+  stopPicking();
+  if (!navigator.geolocation) {
+    locationStatus.textContent = "Device location is unavailable. Pin your start on the map.";
+    return;
+  }
+  const request = ++requestedLocation;
+  locationStatus.textContent = "Finding your location…";
+  navigator.geolocation.getCurrentPosition(({ coords }) => {
+    if (request !== requestedLocation) return;
+    if (coords.accuracy > 100) {
+      locationStatus.textContent = "The location estimate is too broad. Pin your start on the map.";
+      return;
+    }
+    if (setCustomPoint(start, project(coords.latitude, coords.longitude), "My location")) {
+      saveStatus.textContent = "";
+      updateRoute();
+    }
+  }, () => {
+    if (request === requestedLocation) {
+      locationStatus.textContent = "Could not access your location. Pin your start on the map.";
+    }
+  }, { enableHighAccuracy: true, timeout: 10000 });
+});
+saveButton.addEventListener("click", () => {
+  if (!route) return;
+  try {
+    const endpoints = [start.value, route.destination].map(id =>
+      places[id] ? { id } : { point: customPoints[id].point, name: customPoints[id].name });
+    localStorage.setItem(storageKey, JSON.stringify({ endpoints, scenario: scenario.value }));
+    updateSavedControls();
+    saveStatus.textContent = "Route saved on this browser.";
+  } catch {
+    saveStatus.textContent = "This browser could not save the route.";
+  }
+});
+openButton.addEventListener("click", () => {
+  const saved = getSaved();
+  if (!saved) return;
+  const fields = [start, end];
+  const valid = saved.endpoints.every((endpoint, index) =>
+    endpoint && (Array.from(fields[index].options).some(option => option.value === endpoint.id && places[endpoint.id])
+      || (Array.isArray(endpoint.point) && endpoint.point.length === 2 && nearestPoint(endpoint.point))));
+  if (!valid || !Array.from(scenario.options).some(option => option.value === saved.scenario)) {
+    saveStatus.textContent = "The saved route no longer fits this map.";
+    return;
+  }
+  requestedLocation++;
+  stopPicking();
+  scenario.value = saved.scenario;
+  for (const [index, field] of fields.entries()) {
+    const endpoint = saved.endpoints[index];
+    if (places[endpoint.id]) field.value = endpoint.id;
+    else setCustomPoint(field, endpoint.point, index === 0 ? "Pinned start" : "Pinned destination");
+  }
+  updateRoute();
+  saveStatus.textContent = "Saved locations restored and route recalculated.";
+});
+clearButton.addEventListener("click", () => {
+  try {
+    localStorage.removeItem(storageKey);
+    updateSavedControls();
+    saveStatus.textContent = "Saved route deleted.";
+  } catch {
+    saveStatus.textContent = "This browser could not delete the saved route.";
+  }
+});
+basemap.addEventListener("click", () => {
+  showGsi = !showGsi;
+  basemap.setAttribute("aria-pressed", String(showGsi));
+  document.querySelector("#gsi-credit").hidden = !showGsi;
+  draw();
+});
+showHazard.addEventListener("click", () => {
+  fitBounds(west, north, east, south);
+  draw();
+  map.focus();
+});
 document.querySelector("#zoom-in").addEventListener("click", () => zoom(1.25));
 document.querySelector("#zoom-out").addEventListener("click", () => zoom(.8));
 document.querySelector("#reset").addEventListener("click", () => { Object.assign(view, { zoom: 1, x: 0, y: 0 }); draw(); });
@@ -313,3 +707,4 @@ new ResizeObserver(() => {
   draw();
 }).observe(map);
 updateRoute();
+updateSavedControls();

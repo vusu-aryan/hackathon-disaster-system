@@ -1,36 +1,51 @@
 # Wayfinder · Tsukuba Station
 
-An offline disaster-awareness demo centered on Tsukuba Station in Ibaraki, Japan. The map uses real streets and pedestrian paths. The heavy-rain incident, closure, and route suggestions are for a drill.
+[Open the live site](https://vusu-aryan.github.io/hackathon-disaster-system/).
 
-## Run it
+Wayfinder is a disaster route-planning preview centered on Tsukuba Station. It uses an approximately 5 km by 2 km walking network with published flood and landslide zones. It does not track live flooding, road closures, evacuation instructions, or shelter availability.
 
-Open `index.html` in a modern browser. The map and route planning work offline, with zero dependencies or API keys. The preparedness links open official Tsukuba City resources online.
+## Plan and save a route
 
-## Demo it
+1. Choose a landmark, select **Pin start**, or grant permission to **Use my location**. Choose or pin a destination.
+2. Select a disaster scenario. The map shades the published zones, and routing excludes mapped path segments that touch or cross them. **Show mapped zones** fits the coverage area. If there is no route with the selected exclusions, the site says so.
+3. Select **Save route**. The browser stores one plan locally. **Open saved** restores the endpoints and scenario and recalculates the route with the map currently loaded. **Delete saved** removes the plan.
 
-1. Start at **Tsukuba Station** with **Central Park** selected.
-2. Enable **Simulate path closure**. Wayfinder excludes a mapped footpath north of the station and redraws the walking route.
-3. Select **Oshimizu Park** on the map or choose **Nearest drill destination** to let the demo pick the shortest available route.
-4. Pan or zoom the map. Use the target button to return to Tsukuba Station.
+Routes end at a mapped walking point, which may be separated from the point you select. Walking times use an illustrative pace of 75 m/min. Follow [Tsukuba City’s hazard maps and disaster guidance](https://www.city.tsukuba.lg.jp/kurashi/anshin/bousai/1000602.html) for official information.
 
-Walking times use an illustrative pace of 75 m/min. Routes use a limited local extract and mapped pedestrian access. The simulator does not supply official evacuation routes, current hazard information, or live destination availability. For emergency information, consult [Tsukuba City’s hazard maps and disaster guide](https://www.city.tsukuba.lg.jp/kurashi/anshin/bousai/1000602.html).
+### Demo routes
 
-## Edit it
+- **Landslide** · Tsukuba Station to Kokonoe Children’s Center. Compare with **No hazard** to see the modeled detour.
+- **Flood** · Katsuragi Park to Katsuragi Fureai Forest. Select **No hazard** and then **Flood inundation** to see the route change.
+- **Simulated closure** · Tsukuba Station to Central Park. The station path closure is a separate fictional scenario with a readily visible detour near the station.
 
-- `index.html` and `style.css` contain the interface.
-- `app.js` contains the drill setup, canvas renderer, and Dijkstra routing.
-- `tsukuba-map.js` contains the local offline map and routing graph.
-- `scripts/build-map.py` converts an OSM XML extract to the bundled dataset with Python’s standard library.
+## Data and credits
 
-### Map data
+- [MLIT National Land Numerical Information A31a (2025)](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-A31a-2025.html) · Ibaraki river flood maximum-scale inundation polygons from both A31a GeoJSON archives.
+- [MLIT National Land Numerical Information A33 (2025)](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-A33-2025.html) · Ibaraki landslide warning area polygons.
+- [CODH Geoshape 2020 census boundaries](https://geoshape.ex.nii.ac.jp/ka/resource/08220.html) · CODH processed Japan's 2020 census small-area boundaries from e-Stat, DOI [10.20676/00000450](https://doi.org/10.20676/00000450).
+- [Geospatial Information Authority of Japan tiles](https://maps.gsi.go.jp/development/ichiran.html) · The optional **GSI basemap** uses GSI's pale tiles online.
+- [Tsukuba City Hazard Map and Disaster Prevention Guide](https://www.city.tsukuba.lg.jp/kurashi/anshin/bousai/1000602.html) · Official city reference, updated May 29, 2026.
+- Walking graph and offline map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 
-The bundled map and derived routing graph contain data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licensed under the [Open Data Commons Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). This license applies to the map dataset.
+Hazard polygons and census boundaries are clipped and projected from the source datasets, attributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The bundled graph and its derived edge lookup use OSM data under ODbL.
 
-To rebuild from the current OpenStreetMap data:
+## Run or rebuild
+
+Open `index.html` in a modern browser. The route graph and hazard layers are bundled. GSI tiles and official source links are online. Device location requests require a supported browser and permission. GitHub Pages deploys from the root of `main`.
+
+To regenerate the two data files, download the raw inputs and run:
 
 ```sh
-curl --compressed --fail --location 'https://api.openstreetmap.org/api/0.6/map?bbox=140.099,36.074,140.1238,36.0913' -o tsukuba.osm
-python3 scripts/build-map.py tsukuba.osm tsukuba-map.js
+curl --compressed --fail --location 'https://api.openstreetmap.org/api/0.6/map?bbox=140.099,36.074,140.1238,36.0913' -o tsukuba-central.osm
+curl --compressed --fail --location 'https://api.openstreetmap.org/api/0.6/map?bbox=140.084,36.074,140.0995,36.0913' -o tsukuba-west.osm
+curl --compressed --fail --location 'https://api.openstreetmap.org/api/0.6/map?bbox=140.1233,36.074,140.1385,36.0913' -o tsukuba-east.osm
+curl --fail --location 'https://nlftp.mlit.go.jp/ksj/gml/data/A31a/A31a-25/A31a-25_08_10_GEOJSON.zip' -o flood-10.zip
+curl --fail --location 'https://nlftp.mlit.go.jp/ksj/gml/data/A31a/A31a-25/A31a-25_08_20_GEOJSON.zip' -o flood-20.zip
+curl --fail --location 'https://nlftp.mlit.go.jp/ksj/gml/data/A33/A33-25/A33-25_08_GEOJSON.zip' -o landslide.zip
+curl --fail --location 'https://geoshape.ex.nii.ac.jp/ka/topojson/2020/08/r2ka08220.topojson' -o census.topojson
+python3 scripts/build-map.py tsukuba-central.osm tsukuba-west.osm tsukuba-east.osm tsukuba-map.js
+# Install Shapely 2 in your Python environment for this build step.
+python3 scripts/build-hazards.py tsukuba-map.js flood-10.zip flood-20.zip landslide.zip census.topojson hazard-data.js
 ```
 
-After rebuilding, check that the simulated closure still changes the default route. OpenStreetMap contributors can edit or split the footpath represented by the configured way ID.
+Rebuild the hazard data whenever the walking graph changes because the edge exclusions reference that graph’s ordering. Check that the simulated closure still changes the station route after updating OpenStreetMap.
