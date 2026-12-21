@@ -14,7 +14,7 @@ Routes end at a mapped walking point, which may be separated from the point you 
 
 ### Demo routes
 
-Click **Run simulation** to show the original route first. Two seconds later Wayfinder applies the selected scenario and shows the result. Use **Apply scenario now** to advance immediately or **Replay simulation** to start again.
+Click **Run simulation** to trace the original route, highlight the selected hazard, and trace the resulting route. In the station drill, the orange closure and dashed original remain visible beside the solid blue detour. Use the same button to advance either stage early or replay the sequence. Reduced-motion mode shows each stage immediately and preserves the reading pauses.
 
 
 - **Landslide** · Tsukuba Station to Kokonoe Children’s Center. Compare with **No hazard** to see the modeled detour.

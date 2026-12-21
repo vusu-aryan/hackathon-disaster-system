@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#111d1e">
+<meta name="theme-color" content="#111215">
 <title>Wayfinder · Tsukuba Station</title>
 <link rel="stylesheet" href="style.css">
 <script src="tsukuba-map.js" defer></script>
@@ -44,6 +44,7 @@
       </div>
     </header>
     <section class="simulation-strip" aria-label="Simulation progress">
+      <ol class="stages" aria-label="Simulation stages"><li>Original route</li><li id="hazard-stage">Closure</li><li id="result-stage">Detour</li></ol>
       <p id="simulation-status" role="status">See the original route, then watch the selected hazard take effect.</p>
       <dl id="simulation-comparison" hidden>
         <div><dt>Original</dt><dd id="original-distance"></dd></div>
@@ -52,6 +53,9 @@
     </section>
     <div class="map" id="map" role="region" tabindex="0" aria-label="Tsukuba Station map. Drag or use arrow keys to pan. Press Enter to select the map center while placing a pin.">
       <canvas id="canvas" aria-hidden="true"></canvas>
+      <svg id="route-overlay" aria-hidden="true"><defs><mask id="route-mask" maskUnits="userSpaceOnUse" x="-10000" y="-10000" width="20000" height="20000"><path id="route-trace" pathLength="1"/></mask></defs>
+        <g id="route-transform"><path id="baseline-line"/><g mask="url(#route-mask)"><path id="route-casing"/><path id="active-line"/></g><path id="closure-casing"/><path id="closure-line"/></g>
+      </svg>
       <div class="north" aria-label="North is up"><span>N</span><span class="north-arrow" aria-hidden="true"></span></div>
       <div class="pins" id="pins"></div>
       <div class="map-prompt" id="map-prompt" hidden>

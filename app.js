@@ -12,7 +12,11 @@ const runButton = document.querySelector("#run-simulation");
 const runLabel = runButton.querySelector("span");
 const simulationStatus = document.querySelector("#simulation-status");
 const comparison = document.querySelector("#simulation-comparison");
-const simulationPause = 2000;
+const routeLayer = document.querySelector("#route-transform");
+const traceLine = document.querySelector("#route-trace");
+const stages = [...document.querySelectorAll(".stages li")];
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+let traceAnimation;
 const saveButton = document.querySelector("#save-route");
 const openButton = document.querySelector("#open-route");
 const clearButton = document.querySelector("#clear-route");
@@ -148,23 +152,30 @@ function activeScenario() {
 
 function stopSimulation() {
   clearTimeout(simulationTimer);
+  traceAnimation?.cancel();
   simulationPhase = "ready";
 }
 
 function runSimulation() {
-  if (simulationPhase === "original") {
-    clearTimeout(simulationTimer);
-    simulationPhase = "applied";
-    updateRoute();
-    return;
-  }
   if (scenario.value === "none") return;
-  requestedLocation++;
-  stopPicking();
-  simulationPhase = "original";
-  saveStatus.textContent = "";
+  clearTimeout(simulationTimer);
+  traceAnimation?.cancel();
+  if (simulationPhase === "original") {
+    simulationPhase = "closure";
+  } else if (simulationPhase === "closure") {
+    simulationPhase = "applied";
+  } else {
+    requestedLocation++;
+    stopPicking();
+    simulationPhase = "original";
+    saveStatus.textContent = "";
+  }
   updateRoute();
-  simulationTimer = setTimeout(runSimulation, simulationPause);
+  if (simulationPhase !== "closure" && route && !reduceMotion.matches) {
+    traceAnimation = traceLine.animate([{ strokeDashoffset: "1" }, { strokeDashoffset: "0" }],
+      { duration: 1250, easing: "linear" });
+  }
+  if (simulationPhase !== "applied") simulationTimer = setTimeout(runSimulation, 2400);
 }
 
 function renderSimulation(baseline) {
@@ -173,13 +184,25 @@ function renderSimulation(baseline) {
   const hasChange = baseline?.path.length !== route?.path.length
     || baseline?.path.some((point, index) => point !== route?.path[index]);
 
-  originalRoute = isApplied && hasChange ? baseline : null;
+  const isClosure = simulationPhase === "closure";
+  originalRoute = isClosure || (isApplied && hasChange) ? baseline : null;
+  stages.forEach((stage, i) => {
+    const current = ["original", "closure", "applied"][i] === simulationPhase;
+    if (current) stage.setAttribute("aria-current", "step");
+    else stage.removeAttribute("aria-current");
+  });
+  stages[1].textContent = scenario.value === "drill" ? "Closure" : "Hazard zones";
+  stages[2].textContent = isApplied && !hasChange ? "Route checked" : "Detour";
+  document.querySelector(".simulation-strip").dataset.phase = simulationPhase;
   runButton.disabled = scenario.value === "none";
-  runLabel.textContent = isOriginal ? "Apply scenario now" : isApplied ? "Replay simulation" : "Run simulation";
+  runLabel.textContent = isOriginal ? "Highlight hazard" : isClosure ? "Show result" : isApplied ? "Replay simulation" : "Run simulation";
   comparison.hidden = simulationPhase === "ready";
   simulationStatus.textContent = "See the original route, then watch the selected hazard take effect.";
   if (isOriginal) {
-    simulationStatus.textContent = "Original route shown. Applying scenario next.";
+    simulationStatus.textContent = "Tracing the original walking route.";
+  } else if (isClosure) {
+    simulationStatus.textContent = scenario.value === "drill" ? "Footpath closed north of Tsukuba Station."
+      : published[scenario.value]?.layer.polygons.length ? "Mapped hazard zones highlighted." : "No mapped zones in this area.";
   } else if (isApplied) {
     const outcome = !route ? "No route found around the hazard"
       : !baseline ? "Route found" : hasChange ? "Detour shown" : "Route unchanged";
@@ -190,10 +213,10 @@ function renderSimulation(baseline) {
 
   if (!comparison.hidden) {
     document.querySelector("#original-distance").textContent = baseline ? meters(baseline.distance) : "No route";
-    document.querySelector("#scenario-distance").textContent = isOriginal ? "Pending" : route ? meters(route.distance) : "No route";
+    document.querySelector("#scenario-distance").textContent = isOriginal || isClosure ? "Pending" : route ? meters(route.distance) : "No route";
   }
   document.querySelector("#original-key").hidden = !(isOriginal && baseline) && !originalRoute;
-  document.querySelector("#planned-key").hidden = isOriginal || !route;
+  document.querySelector("#planned-key").hidden = isOriginal || isClosure || !route;
   document.querySelector("#route-legend").textContent = isApplied ? "With scenario" : "Route";
 }
 
@@ -224,7 +247,7 @@ function updateRoute() {
   document.querySelector(".map-footer").dataset.scenario = mode;
   document.querySelector("#hazard-legend").textContent = legend;
   result.classList.toggle("unavailable", !route);
-  saveButton.disabled = !route || simulationPhase === "original";
+  saveButton.disabled = !route || ["original", "closure"].includes(simulationPhase);
   renderSimulation(baseline);
   document.querySelector(".mobile-map-link").hidden = !route;
 
@@ -273,6 +296,10 @@ function updateRoute() {
   for (const [id, pin] of destinationPins) {
     pin.setAttribute("aria-pressed", String(id === (end.value || route?.destination)));
   }
+  if (simulationPhase === "closure") {
+    result.replaceChildren(scenarioHeading.cloneNode(true), document.createTextNode("Checking the walking route…"));
+  }
+  updateRouteOverlay();
   revealRoute();
   draw();
 }
@@ -377,7 +404,7 @@ function revealRoute() {
   const xs = points.map(([x]) => x);
   const ys = points.map(([, y]) => y);
   const [left, top, right, bottom] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-  if (left * scale + centerX < 16 || right * scale + centerX > view.width - 16
+  if (simulationPhase === "original" || left * scale + centerX < 16 || right * scale + centerX > view.width - 16
       || top * scale + centerY < 16 || bottom * scale + centerY > view.height - 16) {
     fitBounds(left, top, right, bottom);
   }
@@ -417,9 +444,10 @@ const mapPaths = Object.fromEntries(Object.entries(geometry).map(([name, shapes]
   for (const points of shapes) trace(path, points, filledGroups.includes(name));
   return [name, path];
 }));
-const closurePath = new Path2D();
-for (const [a, b, way] of edges) {
-  if (way === closedWay) trace(closurePath, [...nodes[a], ...nodes[b]]);
+const closureGeometry = edges.filter(([, , way]) => way === closedWay)
+  .map(([a, b]) => `M${nodes[a]}L${nodes[b]}`).join(" ");
+for (const id of ["closure-line", "closure-casing"]) {
+  document.getElementById(id).setAttribute("d", closureGeometry);
 }
 
 for (const hazard of Object.values(published)) {
@@ -467,7 +495,7 @@ function drawGsi({ scale, centerX, centerY }) {
   const [minX, minY] = tileIndex(-centerX / scale, -centerY / scale, count);
   const [maxX, maxY] = tileIndex((view.width - centerX) / scale, (view.height - centerY) / scale, count);
   ctx.save();
-  ctx.filter = "brightness(.56) saturate(.72)";
+  ctx.filter = "grayscale(1) brightness(.56)";
   for (let x = minX; x <= maxX; x++) {
     for (let y = minY; y <= maxY; y++) {
       const key = `${zoom}/${x}/${y}`;
@@ -518,20 +546,23 @@ function paintLabel(value, x, y, scale, align = 1, rotation = 0) {
   ctx.font = `600 ${12 / scale}px system-ui, sans-serif`;
   ctx.textAlign = align === -1 ? "right" : align === 0 ? "center" : "left";
   ctx.textBaseline = "middle";
-  ctx.strokeStyle = "#15282b";
+  ctx.strokeStyle = "#232428";
   ctx.lineWidth = 4 / scale;
   ctx.strokeText(value, 0, 0);
-  ctx.fillStyle = "#edf5ef";
+  ctx.fillStyle = "#f1f2f6";
   ctx.fillText(value, 0, 0);
   ctx.restore();
 }
 
-function drawRoute(plan, scale, original) {
-  if (!plan || plan.path.length < 2) return;
-  const path = new Path2D();
-  trace(path, plan.path.flat());
-  stroke(path, "#102725", 9 / scale);
-  stroke(path, original ? "#c2d0ca" : "#dcf184", 4 / scale, original ? [7 / scale, 5 / scale] : []);
+function updateRouteOverlay() {
+  const geometry = plan => plan?.path.length ? "M" + plan.path.join("L") : "";
+  const active = simulationPhase === "closure" ? "" : geometry(route);
+  for (const id of ["active-line", "route-casing", "route-trace"]) {
+    document.getElementById(id).setAttribute("d", active);
+  }
+  document.querySelector("#baseline-line").setAttribute("d", geometry(originalRoute));
+  routeLayer.dataset.phase = simulationPhase;
+  routeLayer.dataset.scenario = activeScenario();
 }
 
 function draw() {
@@ -540,40 +571,36 @@ function draw() {
   const { scale, centerX, centerY } = viewTransform();
 
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.fillStyle = "#182d30";
+  ctx.fillStyle = "#27282c";
   ctx.fillRect(0, 0, view.width, view.height);
   ctx.translate(centerX, centerY);
   ctx.scale(scale, scale);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
-  const fills = { green: "#27483d", water: "#2b5266", buildings: "#253d40", plazas: "#30464a" };
+  const fills = { green: "#3c3d41", water: "#2b5266", buildings: "#37383c", plazas: "#414246" };
   for (const name of filledGroups) {
     ctx.fillStyle = fills[name];
     ctx.fill(mapPaths[name]);
   }
-  stroke(mapPaths.paths, "#4c6967", 2.5);
-  stroke(mapPaths.roads, "#506c6e", 5.5);
-  stroke(mapPaths.major, "#142427", 15);
-  stroke(mapPaths.major, "#7d9494", 10);
-  stroke(mapPaths.major, "#506967", 7);
+  stroke(mapPaths.paths, "#606165", 2.5);
+  stroke(mapPaths.roads, "#65666a", 5.5);
+  stroke(mapPaths.major, "#202125", 15);
+  stroke(mapPaths.major, "#8d8e92", 10);
+  stroke(mapPaths.major, "#616266", 7);
 
   if (showGsi) drawGsi({ scale, centerX, centerY });
-  stroke(boundaryPath, "#aec7c973", 1.1 / scale, [5 / scale, 4 / scale]);
+  stroke(boundaryPath, "#c0c1c573", 1.1 / scale, [5 / scale, 4 / scale]);
   const mode = activeScenario();
   const hazard = published[mode];
   if (hazard) {
     ctx.fillStyle = mode === "flood" ? "#54adf667" : "#ff98786b";
     ctx.fill(hazard.path, "evenodd");
-    stroke(hazard.path, mode === "flood" ? "#81cafa" : "#ff9878", 1.4 / scale);
+    stroke(hazard.path, mode === "flood" ? "#81cafa" : "#ff9878", (simulationPhase === "closure" ? 4 : 1.4) / scale);
   }
 
-  drawRoute(originalRoute, scale, true);
-  drawRoute(route, scale, simulationPhase === "original");
-  if (mode === "drill") {
-    stroke(closurePath, "#30211f", 10 / scale);
-    stroke(closurePath, "#ff9878", 4 / scale, [7 / scale, 5 / scale]);
-  }
+  traceLine.style.strokeWidth = 14 / scale;
+  routeLayer.setAttribute("transform", `translate(${centerX} ${centerY}) scale(${scale})`);
 
   for (const label of labels) {
     if (scale < .31 && !["Tsukuba Station", "Katsuragi Fureai Forest", "Kokonoe Children’s Center"].includes(label[0])) continue;
@@ -743,7 +770,7 @@ document.querySelector("#locate").addEventListener("click", () => {
   }, { enableHighAccuracy: true, timeout: 10000 });
 });
 saveButton.addEventListener("click", () => {
-  if (!route || simulationPhase === "original") return;
+  if (!route || ["original", "closure"].includes(simulationPhase)) return;
   try {
     const endpoints = [start.value, route.destination].map(id =>
       places[id] ? { id } : { point: customPoints[id].point, name: customPoints[id].name });
