@@ -14,9 +14,12 @@ Routes end at a mapped walking point, which may be separated from the point you 
 
 ### Demo routes
 
+Click **Run simulation** to show the original route first. Two seconds later Wayfinder applies the selected scenario and shows the result. Use **Apply scenario now** to advance immediately or **Replay simulation** to start again.
+
+
 - **Landslide** · Tsukuba Station to Kokonoe Children’s Center. Compare with **No hazard** to see the modeled detour.
 - **Flood** · Katsuragi Park to Katsuragi Fureai Forest. Select **No hazard** and then **Flood inundation** to see the route change.
-- **Simulated closure** · Tsukuba Station to Central Park. The station path closure is a separate fictional scenario with a readily visible detour near the station.
+- **Simulated closure** · Tsukuba Station to Central Park. This fictional station closure is selected by default. The route goes from 350 m to 590 m.
 
 ## Data and credits
 

@@ -8,6 +8,11 @@ const end = document.querySelector("#end");
 const scenario = document.querySelector("#scenario");
 const locationStatus = document.querySelector("#location-status");
 const saveStatus = document.querySelector("#save-status");
+const runButton = document.querySelector("#run-simulation");
+const runLabel = runButton.querySelector("span");
+const simulationStatus = document.querySelector("#simulation-status");
+const comparison = document.querySelector("#simulation-comparison");
+const simulationPause = 2000;
 const saveButton = document.querySelector("#save-route");
 const openButton = document.querySelector("#open-route");
 const clearButton = document.querySelector("#clear-route");
@@ -25,6 +30,9 @@ const origins = ["station", "bus", "expo", ...destinations];
 const view = { width: 0, height: 0, zoom: 1, x: 0, y: 0 };
 let drag;
 let route;
+let simulationPhase = "ready";
+let simulationTimer;
+let originalRoute;
 let picking;
 let requestedLocation = 0;
 let customPoints = {};
@@ -134,8 +142,63 @@ function meters(distance) {
   return rounded < 1000 ? `${rounded} m` : `${(rounded / 1000).toFixed(1)} km`;
 }
 
+function activeScenario() {
+  return simulationPhase === "original" ? "none" : scenario.value;
+}
+
+function stopSimulation() {
+  clearTimeout(simulationTimer);
+  simulationPhase = "ready";
+}
+
+function runSimulation() {
+  if (simulationPhase === "original") {
+    clearTimeout(simulationTimer);
+    simulationPhase = "applied";
+    updateRoute();
+    return;
+  }
+  if (scenario.value === "none") return;
+  requestedLocation++;
+  stopPicking();
+  simulationPhase = "original";
+  saveStatus.textContent = "";
+  updateRoute();
+  simulationTimer = setTimeout(runSimulation, simulationPause);
+}
+
+function renderSimulation(baseline) {
+  const isOriginal = simulationPhase === "original";
+  const isApplied = simulationPhase === "applied";
+  const hasChange = baseline?.path.length !== route?.path.length
+    || baseline?.path.some((point, index) => point !== route?.path[index]);
+
+  originalRoute = isApplied && hasChange ? baseline : null;
+  runButton.disabled = scenario.value === "none";
+  runLabel.textContent = isOriginal ? "Apply scenario now" : isApplied ? "Replay simulation" : "Run simulation";
+  comparison.hidden = simulationPhase === "ready";
+  simulationStatus.textContent = "See the original route, then watch the selected hazard take effect.";
+  if (isOriginal) {
+    simulationStatus.textContent = "Original route shown. Applying scenario next.";
+  } else if (isApplied) {
+    const outcome = !route ? "No route found around the hazard"
+      : !baseline ? "Route found" : hasChange ? "Detour shown" : "Route unchanged";
+    simulationStatus.textContent = `Scenario applied. ${outcome}.`;
+  } else if (runButton.disabled) {
+    simulationStatus.textContent = "Select a disaster scenario to run a simulation.";
+  }
+
+  if (!comparison.hidden) {
+    document.querySelector("#original-distance").textContent = baseline ? meters(baseline.distance) : "No route";
+    document.querySelector("#scenario-distance").textContent = isOriginal ? "Pending" : route ? meters(route.distance) : "No route";
+  }
+  document.querySelector("#original-key").hidden = !(isOriginal && baseline) && !originalRoute;
+  document.querySelector("#planned-key").hidden = isOriginal || !route;
+  document.querySelector("#route-legend").textContent = isApplied ? "With scenario" : "Route";
+}
+
 function updateRoute() {
-  const mode = scenario.value;
+  const mode = activeScenario();
   const hazard = published[mode];
   const baseline = findRoute(start.value, end.value, "none");
   route = mode === "none" ? baseline : findRoute(start.value, end.value, mode);
@@ -161,7 +224,8 @@ function updateRoute() {
   document.querySelector(".map-footer").dataset.scenario = mode;
   document.querySelector("#hazard-legend").textContent = legend;
   result.classList.toggle("unavailable", !route);
-  saveButton.disabled = !route;
+  saveButton.disabled = !route || simulationPhase === "original";
+  renderSimulation(baseline);
   document.querySelector(".mobile-map-link").hidden = !route;
 
   const headline = document.createElement("strong");
@@ -263,6 +327,10 @@ function updateSavedControls() {
 }
 
 function startPicking(field) {
+  if (simulationPhase !== "ready") {
+    stopSimulation();
+    updateRoute();
+  }
   requestedLocation++;
   picking = field;
   locationStatus.textContent = "";
@@ -303,10 +371,11 @@ function fitBounds(left, top, right, bottom) {
 }
 
 function revealRoute() {
-  if (!view.width || !view.height || !route?.path.length) return;
+  const points = [...(route?.path ?? []), ...(originalRoute?.path ?? [])];
+  if (!view.width || !view.height || !points.length) return;
   const { scale, centerX, centerY } = viewTransform();
-  const xs = route.path.map(([x]) => x);
-  const ys = route.path.map(([, y]) => y);
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y);
   const [left, top, right, bottom] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   if (left * scale + centerX < 16 || right * scale + centerX > view.width - 16
       || top * scale + centerY < 16 || bottom * scale + centerY > view.height - 16) {
@@ -320,6 +389,7 @@ function selectMapPoint(x, y) {
   const name = field === start ? "Pinned start" : "Pinned destination";
   const point = [(x - centerX) / scale, (y - centerY) / scale];
   if (setCustomPoint(field, point, name)) {
+    stopSimulation();
     stopPicking();
     saveStatus.textContent = "";
     updateRoute();
@@ -456,6 +526,14 @@ function paintLabel(value, x, y, scale, align = 1, rotation = 0) {
   ctx.restore();
 }
 
+function drawRoute(plan, scale, original) {
+  if (!plan || plan.path.length < 2) return;
+  const path = new Path2D();
+  trace(path, plan.path.flat());
+  stroke(path, "#102725", 9 / scale);
+  stroke(path, original ? "#c2d0ca" : "#dcf184", 4 / scale, original ? [7 / scale, 5 / scale] : []);
+}
+
 function draw() {
   if (!view.width || !view.height) return;
   const ratio = window.devicePixelRatio || 1;
@@ -482,20 +560,17 @@ function draw() {
 
   if (showGsi) drawGsi({ scale, centerX, centerY });
   stroke(boundaryPath, "#aec7c973", 1.1 / scale, [5 / scale, 4 / scale]);
-  const hazard = published[scenario.value];
+  const mode = activeScenario();
+  const hazard = published[mode];
   if (hazard) {
-    ctx.fillStyle = scenario.value === "flood" ? "#54adf667" : "#ff98786b";
+    ctx.fillStyle = mode === "flood" ? "#54adf667" : "#ff98786b";
     ctx.fill(hazard.path, "evenodd");
-    stroke(hazard.path, scenario.value === "flood" ? "#81cafa" : "#ff9878", 1.4 / scale);
+    stroke(hazard.path, mode === "flood" ? "#81cafa" : "#ff9878", 1.4 / scale);
   }
 
-  if (route?.path.length > 1) {
-    const path = new Path2D();
-    trace(path, route.path.flat());
-    stroke(path, "#102725", 9 / scale);
-    stroke(path, "#dcf184", 4.5 / scale);
-  }
-  if (scenario.value === "drill") {
+  drawRoute(originalRoute, scale, true);
+  drawRoute(route, scale, simulationPhase === "original");
+  if (mode === "drill") {
     stroke(closurePath, "#30211f", 10 / scale);
     stroke(closurePath, "#ff9878", 4 / scale, [7 / scale, 5 / scale]);
   }
@@ -541,6 +616,7 @@ const destinationPins = new Map(destinations.map(id => {
   pin.setAttribute("aria-label", `Route to ${places[id].name}`);
   pin.append(mapPinIcon.content.cloneNode(true));
   pin.addEventListener("click", () => {
+    stopSimulation();
     if (picking) {
       const field = picking;
       stopPicking();
@@ -622,6 +698,7 @@ map.addEventListener("keydown", event => {
 });
 
 function changePlan() {
+  stopSimulation();
   requestedLocation++;
   stopPicking();
   locationStatus.textContent = "";
@@ -632,6 +709,7 @@ function changePlan() {
 start.addEventListener("change", changePlan);
 end.addEventListener("change", changePlan);
 scenario.addEventListener("change", changePlan);
+runButton.addEventListener("click", runSimulation);
 document.querySelector("#pick-start").addEventListener("click", () => startPicking(start));
 document.querySelector("#pick-end").addEventListener("click", () => startPicking(end));
 document.querySelector("#cancel-pick").addEventListener("click", () => {
@@ -654,6 +732,7 @@ document.querySelector("#locate").addEventListener("click", () => {
       return;
     }
     if (setCustomPoint(start, project(coords.latitude, coords.longitude), "My location")) {
+      stopSimulation();
       saveStatus.textContent = "";
       updateRoute();
     }
@@ -664,7 +743,7 @@ document.querySelector("#locate").addEventListener("click", () => {
   }, { enableHighAccuracy: true, timeout: 10000 });
 });
 saveButton.addEventListener("click", () => {
-  if (!route) return;
+  if (!route || simulationPhase === "original") return;
   try {
     const endpoints = [start.value, route.destination].map(id =>
       places[id] ? { id } : { point: customPoints[id].point, name: customPoints[id].name });
@@ -688,6 +767,7 @@ openButton.addEventListener("click", () => {
   }
   requestedLocation++;
   stopPicking();
+  stopSimulation();
   scenario.value = saved.scenario;
   for (const [index, field] of fields.entries()) {
     const endpoint = saved.endpoints[index];
