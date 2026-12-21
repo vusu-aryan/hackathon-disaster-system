@@ -7,264 +7,262 @@ const start = document.querySelector("#start");
 const end = document.querySelector("#end");
 const closure = document.querySelector("#closure");
 const result = document.querySelector("#result");
+const notice = document.querySelector("#alert-text");
+const { geometry, nodes, edges, places } = TSUKUBA_MAP;
 
-const nodes = {
-  a:[100,155], b:[227,137], c:[365,156], d:[507,156], e:[628,182],
-  f:[113,280], g:[240,273], h:[366,290], i:[493,287], j:[644,307],
-  k:[128,410], l:[253,398], m:[373,413], n:[515,412], o:[661,425],
-  p:[152,545], q:[267,533], r:[397,553], s:[531,539], t:[669,552],
-  u:[830,304], v:[942,287], w:[861,553], x:[955,532],
-};
-const streets = [
-  ["a","b","Pine Avenue"],["b","c","Pine Avenue"],["c","d","Pine Avenue"],["d","e","Pine Avenue"],
-  ["f","g","Market Street"],["g","h","Market Street", "market"],["h","i","Market Street"],["i","j","Market Street"],
-  ["k","l","Cedar Avenue"],["l","m","Cedar Avenue"],["m","n","Cedar Avenue"],["n","o","Cedar Avenue"],
-  ["p","q","South Avenue"],["q","r","South Avenue"],["r","s","South Avenue"],["s","t","South Avenue"],
-  ["a","f","Park Lane"],["f","k","Park Lane"],["k","p","Park Lane"],
-  ["b","g","Library Road"],["g","l","Library Road"],["l","q","Library Road"],
-  ["c","h","Birch Road"],["h","m","Birch Road"],["m","r","Birch Road"],
-  ["d","i","Oak Road"],["i","n","Oak Road"],["n","s","Oak Road"],
-  ["e","j","River Road"],["j","o","River Road","riverside"],["o","t","River Road"],
-  ["j","u","Market Bridge","bridge"],["u","v","East Market Street"],
-  ["t","w","South Bridge"],["w","x","East South Avenue"],["u","w","Harbor Road"],["v","x","East Ridge Road"],
-].map(([from,to,name,id]) => ({
-  from, to, name, id, length: Math.hypot(nodes[to][0]-nodes[from][0], nodes[to][1]-nodes[from][1]),
-}));
-
-const origins = { g:"Alder Library", k:"West Park", r:"South Station" };
-const shelters = { i:"Alder High School", v:"East Ridge Center", s:"South Community Hall" };
-start.replaceChildren(...Object.entries(origins).map(([id,name]) => new Option(name,id)));
-end.replaceChildren(new Option("Nearest reachable shelter", ""), ...Object.entries(shelters).map(([id,name]) => new Option(name,id)));
-
-let marketClosed = false;
-let route;
-let view = {width:0, height:0, zoom:1, x:0, y:0};
+// OpenStreetMap way used for this fictional closure. Other paths stay open in the drill.
+const closedWay = 884293147;
+const origins = ["station", "bus", "expo"];
+const destinations = ["central", "oshimizu"];
+const view = { width: 0, height: 0, zoom: 1, x: 0, y: 0 };
 let drag;
-const pixelsPerKm = 255;
+let route;
 
-function findRoute(origin, destination, closed) {
-  const distance = new Map([[origin, 0]]);
-  const previous = new Map();
-  const remaining = new Set(Object.keys(nodes));
-  const targets = destination ? [destination] : Object.keys(shelters);
+start.replaceChildren(...origins.map(id => new Option(places[id].name, id)));
+end.replaceChildren(...destinations.map(id => new Option(places[id].name, id)), new Option("Nearest drill destination", ""));
 
-  while (remaining.size) {
-    const current = [...remaining].reduce((best, id) =>
-      (distance.get(id) ?? Infinity) < (distance.get(best) ?? Infinity) ? id : best);
-    if (!distance.has(current)) return null;
-    if (targets.includes(current)) {
-      const edges = [];
-      const points = [current];
-      let node = current;
-      while (previous.has(node)) {
-        const step = previous.get(node);
-        edges.unshift(step.street);
-        points.unshift(step.from);
-        node = step.from;
-      }
-      return { points, edges, destination: current, distance: distance.get(current) };
+const adjacency = nodes.map(() => []);
+for (const [a, b, way] of edges) {
+  const length = Math.hypot(nodes[b][0] - nodes[a][0], nodes[b][1] - nodes[a][1]);
+  adjacency[a].push({ to: b, length, way });
+  adjacency[b].push({ to: a, length, way });
+}
+
+class MinQueue {
+  items = [];
+
+  push(item) {
+    let index = this.items.length;
+    this.items.push(item);
+    while (index > 0) {
+      const parent = Math.floor((index - 1) / 2);
+      if (this.items[parent].distance <= item.distance) break;
+      this.items[index] = this.items[parent];
+      index = parent;
     }
-
-    remaining.delete(current);
-    for (const street of streets) {
-      if (closed.has(street.id)) continue;
-      const next = street.from === current ? street.to : street.to === current ? street.from : null;
-      if (!remaining.has(next)) continue;
-      const length = distance.get(current) + street.length;
-      if (length < (distance.get(next) ?? Infinity)) {
-        distance.set(next, length);
-        previous.set(next, { from:current, street });
-      }
-    }
+    this.items[index] = item;
   }
 
+  pop() {
+    const head = this.items[0];
+    const tail = this.items.pop();
+    if (!this.items.length) return head;
+
+    let index = 0;
+    while (2 * index + 1 < this.items.length) {
+      let child = 2 * index + 1;
+      if (this.items[child + 1]?.distance < this.items[child].distance) child++;
+      if (this.items[child].distance >= tail.distance) break;
+      this.items[index] = this.items[child];
+      index = child;
+    }
+    this.items[index] = tail;
+    return head;
+  }
+}
+
+function findRoute(origin, destination, blockedWay) {
+  const first = places[origin].node;
+  const targets = new Map((destination ? [destination] : destinations).map(id => [places[id].node, id]));
+  const distance = new Map([[first, 0]]);
+  const previous = new Map();
+  const queue = new MinQueue();
+  queue.push({ node: first, distance: 0 });
+
+  while (queue.items.length) {
+    const current = queue.pop();
+    if (current.distance !== distance.get(current.node)) continue;
+    if (targets.has(current.node)) {
+      const path = [];
+      for (let node = current.node; node !== undefined; node = previous.get(node)) path.push(nodes[node]);
+      return { path: path.reverse(), distance: current.distance, destination: targets.get(current.node) };
+    }
+    for (const edge of adjacency[current.node]) {
+      if (edge.way === blockedWay) continue;
+      const next = current.distance + edge.length;
+      if (next >= (distance.get(edge.to) ?? Infinity)) continue;
+      distance.set(edge.to, next);
+      previous.set(edge.to, current.node);
+      queue.push({ node: edge.to, distance: next });
+    }
+  }
   return null;
 }
 
-function closedRoads() {
-  return new Set(marketClosed ? ["riverside", "bridge", "market"] : ["riverside", "bridge"]);
+function roundDistance(distance) {
+  const step = distance < 1000 ? 10 : 100;
+  return Math.round(distance / step) * step;
+}
+
+function meters(distance) {
+  const rounded = roundDistance(distance);
+  return rounded < 1000 ? `${rounded} m` : `${(rounded / 1000).toFixed(1)} km`;
 }
 
 function updateRoute() {
-  route = findRoute(start.value, end.value, closedRoads());
-  document.querySelector("#alert-text").textContent = marketClosed
-    ? "River Road, Market Bridge, and part of Market Street are closed in this drill."
-    : "River Road and Market Bridge are closed in this drill.";
-  closure.setAttribute("aria-checked", String(marketClosed));
+  const baseline = findRoute(start.value, end.value, null);
+  route = closure.checked ? findRoute(start.value, end.value, closedWay) : baseline;
+  notice.textContent = closure.checked
+    ? "A pedestrian path north of the station is closed in this drill."
+    : "Simulate a pedestrian closure near Tsukuba Station.";
+  result.classList.toggle("unavailable", !route);
 
   const headline = document.createElement("strong");
-  result.classList.toggle("unavailable", !route);
+  const metrics = document.createElement("p");
+  metrics.className = "metrics";
+  const details = document.createElement("p");
+  details.className = "estimate";
   if (route) {
-    const km = route.distance / pixelsPerKm;
-    const minutes = Math.max(1, Math.round(km / 4.5 * 60));
-    const roads = route.edges.map(street => street.name).filter((name, index, names) => index === 0 || name !== names[index-1]);
-    headline.textContent = shelters[route.destination];
-    result.replaceChildren(headline, document.createTextNode(
-      `${km.toFixed(1)} km · ~${minutes} min walk · Via ${roads.join(" → ")}`));
+    const minutes = Math.max(1, Math.round(route.distance / 75));
+    headline.textContent = places[route.destination].name;
+    metrics.textContent = `${meters(route.distance)} · ~${minutes} min`;
+    const extra = roundDistance(route.distance) - roundDistance(baseline.distance);
+    details.textContent = "Estimated walking distance and time";
+    if (closure.checked && baseline.destination !== route.destination) {
+      details.textContent = `Nearest destination changed from ${places[baseline.destination].name}`;
+    } else if (closure.checked && extra > 0) {
+      details.textContent = `${meters(extra)} longer than with the path open`;
+    }
+    result.replaceChildren(headline, metrics, details);
   } else {
-    headline.textContent = "No route available";
-    result.replaceChildren(headline, document.createTextNode("Try another starting point or shelter."));
+    headline.textContent = "No drill route found";
+    details.textContent = "Try another starting point or destination.";
+    result.replaceChildren(headline, details);
   }
-
-  for (const [id, pin] of shelterPins) {
+  for (const [id, pin] of destinationPins) {
     pin.setAttribute("aria-pressed", String(id === (end.value || route?.destination)));
   }
   draw();
 }
 
-function line(points, color, width, dash = []) {
-  ctx.beginPath();
-  ctx.moveTo(...points[0]);
-  for (const point of points.slice(1)) ctx.lineTo(...point);
+function trace(path, points, close = false) {
+  path.moveTo(points[0], points[1]);
+  for (let i = 2; i < points.length; i += 2) path.lineTo(points[i], points[i + 1]);
+  if (close) path.closePath();
+}
+
+const filledGroups = ["green", "water", "buildings", "plazas"];
+const mapPaths = Object.fromEntries(Object.entries(geometry).map(([name, shapes]) => {
+  const path = new Path2D();
+  for (const points of shapes) trace(path, points, filledGroups.includes(name));
+  return [name, path];
+}));
+const closurePath = new Path2D();
+for (const [a, b, way] of edges) {
+  if (way === closedWay) trace(closurePath, [...nodes[a], ...nodes[b]]);
+}
+
+function stroke(path, color, width, dash = []) {
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
   ctx.setLineDash(dash);
-  ctx.stroke();
+  ctx.stroke(path);
   ctx.setLineDash([]);
 }
 
-function shape(points, fill) {
-  ctx.beginPath();
-  ctx.moveTo(...points[0]);
-  for (const point of points.slice(1)) ctx.lineTo(...point);
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-}
+const labels = [
+  ["Tsukuba Station", -19, 1, -1],
+  ["Tsukuba Center", 97, 43],
+  ["Expo Center", -80, -402, -1],
+  ["Central Park", -54, -288, -1],
+  ["Oshimizu Park", 345, 155],
+  ["Takezono Park", 542, 524],
+  ["Azuma", 389, -300],
+  ["Takezono", -30, 480, -1],
+  ["Gakuenchuo-dori", -299, 81, 0, -.47],
+  ["Gakuen-higashi-odori", 732, -143, 0, .96],
+];
 
-function label(value, x, y, { color="#59665c", size=13, rotate=0, weight=650 }={}) {
+function paintLabel(value, x, y, scale, align = 1, rotation = 0) {
   ctx.save();
-  ctx.translate(x,y);
-  ctx.rotate(rotate);
-  ctx.font = `${weight} ${size}px system-ui`;
-  ctx.textAlign = "center";
+  ctx.translate(x, y);
+  ctx.rotate(rotation);
+  ctx.font = `600 ${12 / scale}px system-ui, sans-serif`;
+  ctx.textAlign = align === -1 ? "right" : align === 0 ? "center" : "left";
   ctx.textBaseline = "middle";
-  ctx.lineJoin = "round";
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = "#edf0e6d9";
-  ctx.strokeText(value,0,0);
-  ctx.fillStyle = color;
-  ctx.fillText(value,0,0);
+  ctx.strokeStyle = "#20262d";
+  ctx.lineWidth = 4 / scale;
+  ctx.strokeText(value, 0, 0);
+  ctx.fillStyle = "#d0d2cd";
+  ctx.fillText(value, 0, 0);
   ctx.restore();
-}
-
-const blocks = [
-  ["a","b","g","f"],["b","c","h","g"],["c","d","i","h"],["d","e","j","i"],
-  ["f","g","l","k"],["g","h","m","l"],["h","i","n","m"],["i","j","o","n"],
-  ["k","l","q","p"],["l","m","r","q"],["m","n","s","r"],["n","o","t","s"],["u","v","x","w"],
-];
-const parks = [
-  [[-400,-250],[190,-250],[152,94],[83,122],[31,268],[-400,295]],
-  [[-400,380],[83,390],[104,503],[130,565],[78,790],[-400,950]],
-  [[880,-300],[1350,-260],[1350,295],[981,271],[938,232],[826,223],[805,103]],
-  [[173,587],[400,610],[526,583],[674,610],[676,980],[105,980]],
-];
-const sideStreets = [
-  [[-180,326],[39,310],nodes.f], [[-100,182],[39,179],nodes.a],
-  [nodes.a,[82,20],[91,-230]], [nodes.b,[212,50],[221,-230]],
-  [nodes.c,[378,67],[350,-220]], [nodes.d,[502,64],[510,-220]],
-  [nodes.e,[597,75],[612,-220]], [[150,45],[273,51],[378,67],[502,64],[597,75]],
-  [nodes.p,[186,656],[182,960]], [nodes.s,[543,665],[518,980]],
-  [[95,667],[186,656],[337,684],[543,665],[650,674]],
-  [nodes.v,[978,203],[1010,-230]], [nodes.x,[990,668],[1030,975]],
-  [nodes.v,[1088,267],[1350,234]], [nodes.x,[1102,511],[1350,485]],
-];
-
-function drawBase() {
-  for (const park of parks) shape(park, "#d4e3c9");
-  for (const [index, block] of blocks.entries()) {
-    const points = block.map(id => nodes[id]);
-    const [cx, cy] = points.reduce(([x,y],[px,py]) => [x + px/4,y + py/4], [0,0]);
-    shape(points.map(([x,y]) => [x*.85+cx*.15,y*.85+cy*.15]), index % 4 === 0 ? "#dbe6d1" : "#e2e6d9");
-    for (let column=0; column<3; column++) {
-      for (let row=0; row<2; row++) {
-        if ((column+row+index)%5 === 0) continue;
-        const x = cx - 40 + column*29 + row*3;
-        const y = cy - 34 + row*31 + column*2;
-        ctx.fillStyle = index % 4 === 0 ? "#cdddc4" : "#d6ddd0";
-        ctx.fillRect(x,y,16+(index+row)%5,12+(index+column)%7);
-      }
-    }
-  }
-
-  ctx.beginPath();
-  ctx.moveTo(748,-400);
-  ctx.bezierCurveTo(670,-110,677,67,712,192);
-  ctx.bezierCurveTo(743,306,731,376,759,452);
-  ctx.bezierCurveTo(789,544,798,635,723,815);
-  ctx.lineTo(649,1050);
-  ctx.strokeStyle = "#a5cad1";
-  ctx.lineWidth = 100;
-  ctx.stroke();
-  ctx.strokeStyle = "#b9dbe1";
-  ctx.lineWidth = 92;
-  ctx.stroke();
-
-  for (const road of sideStreets) line(road,"#f8f9f2",8);
-  for (const street of streets) line([nodes[street.from], nodes[street.to]],"#cdd7c9",14);
-  for (const street of streets) line([nodes[street.from], nodes[street.to]],"#fafbf6",11);
-
-  label("NORTH ALDER",344,102,{size:15,color:"#687a69"});
-  label("ALDER COMMONS",329,630,{size:15,color:"#687a69"});
-  label("EAST RIDGE",951,230,{size:14,color:"#687a69"});
-  label("WEST PARK",81,473,{size:11,color:"#617858",rotate:-.22});
-  label("Alder River",768,396,{size:15,color:"#476e7a",rotate:1.27});
-  label("Pine Ave",420,155,{size:10});
-  label("Market St",300,261,{size:10});
-  label("Cedar Ave",430,413,{size:10});
-  label("South Ave",457,549,{size:10});
 }
 
 function draw() {
   if (!view.width || !view.height) return;
   const ratio = window.devicePixelRatio || 1;
-  const scale = Math.min(view.width/1030,view.height/700) * view.zoom;
-  const offsetX = view.width/2 - 515*scale + view.x;
-  const offsetY = view.height/2 - 350*scale + view.y;
+  const widthRange = view.width < 600 ? 760 : 1100;
+  const heightRange = view.width < 600 ? 660 : 890;
+  const scale = Math.min(view.width / widthRange, view.height / heightRange) * view.zoom;
+  const centerX = view.width / 2 + view.x;
+  const centerY = view.height / 2 + view.y;
 
-  ctx.setTransform(ratio,0,0,ratio,0,0);
-  ctx.fillStyle = "#e9ecdf";
-  ctx.fillRect(0,0,view.width,view.height);
-  ctx.translate(offsetX,offsetY);
-  ctx.scale(scale,scale);
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.fillStyle = "#20262d";
+  ctx.fillRect(0, 0, view.width, view.height);
+  ctx.translate(centerX, centerY);
+  ctx.scale(scale, scale);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  drawBase();
 
-  const closed = closedRoads();
-  for (const street of streets.filter(street => closed.has(street.id))) {
-    const points = [nodes[street.from],nodes[street.to]];
-    line(points,"#ffe2d9",18);
-    line(points,"#bf5143",7,[10,8]);
+  const fills = { green: "#2e423b", water: "#314958", buildings: "#2e353e", plazas: "#333a44" };
+  for (const name of filledGroups) {
+    ctx.fillStyle = fills[name];
+    ctx.fill(mapPaths[name]);
+  }
+  stroke(mapPaths.paths, "#4a5157", 2.6);
+  stroke(mapPaths.roads, "#505862", 5.5);
+  stroke(mapPaths.major, "#14191f", 15);
+  stroke(mapPaths.major, "#68707a", 10);
+  stroke(mapPaths.major, "#535b64", 7);
+
+  if (route?.path.length > 1) {
+    const path = new Path2D();
+    trace(path, route.path.flat());
+    stroke(path, "#171f16", 8 / scale);
+    stroke(path, "#d8ef87", 4 / scale);
+  }
+  if (closure.checked) {
+    stroke(closurePath, "#30211f", 10 / scale);
+    stroke(closurePath, "#ff9878", 4 / scale, [7 / scale, 5 / scale]);
   }
 
-  if (route) {
-    const points = route.points.map(id => nodes[id]);
-    line(points,"#fbfff8",16);
-    line(points,"#247b5d",10);
+  for (const label of labels) {
+    if (view.width < 600 && ["Tsukuba Center", "Gakuenchuo-dori", "Gakuen-higashi-odori"].includes(label[0])) continue;
+    const adjusted = [...label];
+    if (view.width < 600 && label[0] === "Oshimizu Park") {
+      adjusted[1] = 300;
+      adjusted[3] = -1;
+    }
+    paintLabel(adjusted[0], adjusted[1], adjusted[2], scale, adjusted[3], adjusted[4]);
   }
 
-  for (const [id, pin] of [...shelterPins, [start.value, startPin]]) {
-    pin.style.left = `${nodes[id][0]*scale + offsetX}px`;
-    pin.style.top = `${nodes[id][1]*scale + offsetY}px`;
+  for (const [id, pin] of [...destinationPins, [start.value, startPin]]) {
+    const [x, y] = nodes[places[id].node];
+    pin.style.left = `${x * scale + centerX}px`;
+    pin.style.top = `${y * scale + centerY}px`;
   }
+  const scaleBar = document.querySelector("#scale");
+  const interval = scale >= .7 ? 100 : 200;
+  scaleBar.style.width = `${interval * scale}px`;
+  scaleBar.textContent = `${interval} m`;
 }
 
 const pins = document.querySelector("#pins");
-const shelterPins = new Map(Object.entries(shelters).map(([id,name]) => {
+const destinationPins = new Map(destinations.map(id => {
   const pin = document.createElement("button");
   pin.className = "pin";
   pin.type = "button";
-  pin.title = name;
-  pin.setAttribute("aria-label", `Route to ${name}`);
-  pin.textContent = "+";
+  pin.title = places[id].name;
+  pin.setAttribute("aria-label", `Route to ${places[id].name}`);
+  pin.textContent = "↗";
   pin.addEventListener("click", () => { end.value = id; updateRoute(); });
   pins.append(pin);
-  return [id,pin];
+  return [id, pin];
 }));
 const startPin = document.createElement("span");
 startPin.className = "pin start";
-startPin.setAttribute("aria-hidden","true");
+startPin.setAttribute("aria-hidden", "true");
 pins.append(startPin);
 
 function pan(dx, dy) {
@@ -273,40 +271,39 @@ function pan(dx, dy) {
   draw();
 }
 
-function zoom(amount) {
-  view.zoom = Math.max(.8, Math.min(2.5, view.zoom + amount));
+function zoom(multiplier) {
+  view.zoom = Math.max(.65, Math.min(3, view.zoom * multiplier));
   draw();
 }
 
 map.addEventListener("pointerdown", event => {
   if (event.target.closest("button") || event.button !== 0) return;
-  drag = { x:event.clientX, y:event.clientY, id:event.pointerId };
+  drag = { x: event.clientX, y: event.clientY, id: event.pointerId };
   map.setPointerCapture(event.pointerId);
   map.classList.add("dragging");
 });
 map.addEventListener("pointermove", event => {
   if (event.pointerId !== drag?.id) return;
-  pan(event.clientX-drag.x,event.clientY-drag.y);
+  pan(event.clientX - drag.x, event.clientY - drag.y);
   drag.x = event.clientX;
   drag.y = event.clientY;
 });
 map.addEventListener("lostpointercapture", () => { drag = undefined; map.classList.remove("dragging"); });
 map.addEventListener("keydown", event => {
   if (event.target !== map) return;
-  const shifts = { ArrowUp:[0,35], ArrowDown:[0,-35], ArrowLeft:[35,0], ArrowRight:[-35,0] };
+  const shifts = { ArrowUp: [0, 35], ArrowDown: [0, -35], ArrowLeft: [35, 0], ArrowRight: [-35, 0] };
   if (!Object.hasOwn(shifts, event.key)) return;
   event.preventDefault();
   pan(...shifts[event.key]);
 });
 
-start.addEventListener("change",updateRoute);
-end.addEventListener("change",updateRoute);
-closure.addEventListener("click", () => { marketClosed = !marketClosed; updateRoute(); });
-document.querySelector("#zoom-in").addEventListener("click", () => zoom(.25));
-document.querySelector("#zoom-out").addEventListener("click", () => zoom(-.25));
-document.querySelector("#reset").addEventListener("click", () => { Object.assign(view,{zoom:1,x:0,y:0}); draw(); });
+start.addEventListener("change", updateRoute);
+end.addEventListener("change", updateRoute);
+closure.addEventListener("change", updateRoute);
+document.querySelector("#zoom-in").addEventListener("click", () => zoom(1.25));
+document.querySelector("#zoom-out").addEventListener("click", () => zoom(.8));
+document.querySelector("#reset").addEventListener("click", () => { Object.assign(view, { zoom: 1, x: 0, y: 0 }); draw(); });
 document.querySelector("#guide").addEventListener("click", () => document.querySelector("#preparedness").showModal());
-document.querySelector("#map-tab").addEventListener("click", () => map.focus());
 new ResizeObserver(() => {
   view.width = map.clientWidth;
   view.height = map.clientHeight;

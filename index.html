@@ -3,52 +3,64 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#142e29">
-<title>Wayfinder · Disaster map</title>
+<meta name="theme-color" content="#15181d">
+<title>Wayfinder · Tsukuba Station</title>
 <link rel="stylesheet" href="style.css">
+<script src="tsukuba-map.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
-<header class="top">
-  <div class="brand"><span class="logo" aria-hidden="true">➤</span> Wayfinder</div>
-  <nav aria-label="Main navigation"><button class="active" id="map-tab">Disaster map</button><button id="guide">Preparedness ↗</button></nav>
-  <span class="demo"><i></i> SIMULATION</span>
+<header class="masthead">
+  <div class="brand"><span class="mark" aria-hidden="true"></span> Wayfinder</div>
+  <span class="region">Ibaraki <span aria-hidden="true">/</span> Tsukuba</span>
+  <span class="status"><i></i> Drill mode</span>
+  <button type="button" class="guide-link" id="guide">Preparedness <span aria-hidden="true">↗</span></button>
 </header>
-<main>
-  <aside class="panel" aria-label="Evacuation planner">
-    <div class="intro"><span class="location">◉ &nbsp; ALDER BAY</span><h1>Evacuation<br>planner</h1><p>Explore a fictional flood scenario and see how road closures change your way to shelter.</p></div>
-    <section class="alert" aria-labelledby="alert-title"><span class="alert-icon" aria-hidden="true">!</span><div><h2 id="alert-title">River flood warning</h2><p id="alert-text"></p></div></section>
-    <section class="planner" aria-label="Plan your route">
-      <label for="start">Starting point</label>
-      <select id="start"></select>
-      <label for="end">Shelter</label>
-      <select id="end"></select>
-      <div class="result" id="result" aria-live="polite"></div>
+<main class="workspace">
+  <div class="map-area">
+    <div class="map" id="map" role="region" tabindex="0" aria-label="Tsukuba Station map. Drag or use arrow keys to pan.">
+      <canvas id="canvas" aria-hidden="true"></canvas>
+      <div class="map-heading"><span class="station-code">TX<span>20</span></span><div><h1>Tsukuba Station</h1><span class="station-ja" lang="ja">つくば駅</span></div></div>
+      <div class="north" aria-label="North is up"><span>N</span>↑</div>
+      <div class="pins" id="pins"></div>
+      <div class="map-controls" aria-label="Map controls">
+        <button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-out" aria-label="Zoom out">−</button><button id="reset" aria-label="Center on Tsukuba Station" title="Center on Tsukuba Station">◎</button>
+      </div>
+      <div class="scale" id="scale" aria-hidden="true"></div>
+    </div>
+    <footer class="map-footer">
+      <div class="legend" aria-label="Map legend"><span><i class="route-key"></i> Drill route</span><span><i class="closed-key"></i> Simulated closure</span><span><i class="site-key"></i> Drill destination</span></div>
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+    </footer>
+  </div>
+  <aside class="panel" aria-label="Route planner">
+    <section class="scenario" aria-labelledby="alert-title">
+      <h2 id="alert-title">Heavy rain drill</h2>
+      <p id="alert-text">Simulate a pedestrian closure near Tsukuba Station.</p>
+      <label class="closure-control"><input type="checkbox" id="closure"><span>Simulate path closure</span></label>
     </section>
-    <section class="simulation">
-      <div><h2>Simulate a closure</h2><p>Close Market Street and watch your route update.</p></div>
-      <button id="closure" type="button" role="switch" aria-label="Close Market Street" aria-checked="false"><span></span></button>
+    <section class="planner" aria-labelledby="planner-title">
+      <h2 id="planner-title">Walking route</h2>
+      <div class="stops">
+        <div class="stop"><label for="start">From</label><select id="start"></select></div>
+        <div class="stop"><label for="end">To</label><select id="end"></select></div>
+      </div>
+      <div id="result" class="result" aria-live="polite"></div>
     </section>
-    <p class="disclaimer">Demo data · Follow local authorities during an emergency.</p>
+    <div class="official">
+      <p>Routes, closures, and destination availability are simulated.</p>
+      <a href="https://www.city.tsukuba.lg.jp/kurashi/anshin/bousai/1000602.html" target="_blank" rel="noopener noreferrer">Tsukuba City hazard maps <span aria-hidden="true">↗</span></a>
+    </div>
   </aside>
-  <section class="map" id="map" tabindex="0" aria-label="Fictional Alder Bay map. Drag or use arrow keys to pan.">
-    <canvas id="canvas" aria-hidden="true"></canvas>
-    <div class="map-title"><span class="compass" aria-hidden="true">↑</span><div><strong>Alder Bay</strong><small>Fictional town map</small></div></div>
-    <div class="pins" id="pins"></div>
-    <div class="map-controls" aria-label="Map controls">
-      <button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-out" aria-label="Zoom out">−</button><button id="reset" aria-label="Reset map view">◎</button>
-    </div>
-    <div class="legend" aria-label="Map legend">
-      <span><i class="route-key"></i> Suggested route</span><span><i class="closed-key"></i> Road closed</span><span><i class="shelter-key"></i> Shelter</span>
-    </div>
-  </section>
 </main>
 <dialog id="preparedness" aria-labelledby="guide-title">
   <form method="dialog"><button class="close" aria-label="Close preparedness guide">×</button></form>
-  <span class="location">WAYFINDER</span><h2 id="guide-title">Preparedness</h2>
-  <p>During a real emergency, follow instructions and evacuation routes issued by your local authorities.</p>
-  <ul><li>Know where to get official warnings and shelter updates.</li><li>Plan how your household will reconnect if separated.</li><li>Keep essential medications and supplies ready to take with you.</li></ul>
-  <p>For more information, visit <a href="https://www.ready.gov/floods" target="_blank" rel="noopener noreferrer">Ready.gov’s flood guide</a>.</p>
+  <h2 id="guide-title">Preparedness in Tsukuba</h2>
+  <p>For a real emergency, check Tsukuba City’s evacuation information and follow official instructions.</p>
+  <ul>
+    <li><a href="https://www.city.tsukuba.lg.jp/kurashi/anshin/bousai/1000602.html" target="_blank" rel="noopener noreferrer">City hazard maps and disaster guide</a></li>
+    <li><a href="https://www.city.tsukuba.lg.jp/material/files/group/4/202503kiji_Eng.pdf" target="_blank" rel="noopener noreferrer">English disaster prevention guide</a></li>
+  </ul>
 </dialog>
 </body>
 </html>
