@@ -139,23 +139,30 @@ function updateRoute() {
   const hazard = published[mode];
   const baseline = findRoute(start.value, end.value, "none");
   route = mode === "none" ? baseline : findRoute(start.value, end.value, mode);
-  let introduction = "No hazard is applied. Use this to compare the routes.";
+  let scenarioStatus = "Comparison route";
+  let introduction = "Hazard exclusions are off.";
   let legend = "Hazard excluded";
   if (mode === "drill") {
-    introduction = "Simulated closure applied north of Tsukuba Station.";
+    scenarioStatus = "Simulated closure applied";
+    introduction = "A footpath north of Tsukuba Station is excluded.";
     legend = "Simulated closure";
   } else if (hazard) {
-    introduction = hazard.layer.polygons.length
-      ? `${hazard.name} applied · ${hazard.source}. Paths touching the shaded areas are excluded.`
-      : `${hazard.source} checked. No mapped ${hazard.name.toLowerCase()} overlap this preview area.`;
+    const hasZones = hazard.layer.polygons.length > 0;
+    scenarioStatus = hasZones ? `${hazard.name} applied` : `${hazard.name} checked`;
+    introduction = hasZones
+      ? `${hazard.source}. Route excludes paths that touch shaded zones.`
+      : `${hazard.source}. No mapped zones overlap this preview area.`;
     legend = hazard.name;
   }
-  notice.textContent = introduction;
+  const scenarioHeading = document.createElement("strong");
+  scenarioHeading.textContent = scenarioStatus;
+  notice.replaceChildren(scenarioHeading, document.createElement("br"), document.createTextNode(introduction));
   showHazard.hidden = !hazard?.layer.polygons.length;
   document.querySelector(".map-footer").dataset.scenario = mode;
   document.querySelector("#hazard-legend").textContent = legend;
   result.classList.toggle("unavailable", !route);
   saveButton.disabled = !route;
+  document.querySelector(".mobile-map-link").hidden = !route;
 
   const headline = document.createElement("strong");
   const metrics = document.createElement("p");
@@ -165,7 +172,18 @@ function updateRoute() {
   if (route) {
     const minutes = Math.max(1, Math.round(route.distance / 75));
     headline.textContent = resolvePoint(route.destination).name;
-    metrics.textContent = route.distance ? `${meters(route.distance)} · ~${minutes} min` : "Same mapped point";
+    if (route.distance) {
+      const length = document.createElement("span");
+      length.textContent = meters(route.distance);
+      const divider = document.createElement("span");
+      divider.className = "metric-divider";
+      divider.setAttribute("aria-hidden", "true");
+      const duration = document.createElement("span");
+      duration.textContent = `~${minutes} min`;
+      metrics.append(length, divider, duration);
+    } else {
+      metrics.textContent = "Same mapped point";
+    }
     details.textContent = "Estimated walking distance and time";
     if (mode !== "none" && baseline?.destination !== route.destination) {
       details.textContent = "Destination changed after applying the scenario";
@@ -430,10 +448,10 @@ function paintLabel(value, x, y, scale, align = 1, rotation = 0) {
   ctx.font = `600 ${12 / scale}px system-ui, sans-serif`;
   ctx.textAlign = align === -1 ? "right" : align === 0 ? "center" : "left";
   ctx.textBaseline = "middle";
-  ctx.strokeStyle = "#20262d";
+  ctx.strokeStyle = "#15282b";
   ctx.lineWidth = 4 / scale;
   ctx.strokeText(value, 0, 0);
-  ctx.fillStyle = "#d0d2cd";
+  ctx.fillStyle = "#edf5ef";
   ctx.fillText(value, 0, 0);
   ctx.restore();
 }
@@ -444,26 +462,26 @@ function draw() {
   const { scale, centerX, centerY } = viewTransform();
 
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.fillStyle = "#20262d";
+  ctx.fillStyle = "#182d30";
   ctx.fillRect(0, 0, view.width, view.height);
   ctx.translate(centerX, centerY);
   ctx.scale(scale, scale);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
-  const fills = { green: "#2e423b", water: "#314958", buildings: "#2e353e", plazas: "#333a44" };
+  const fills = { green: "#27483d", water: "#2b5266", buildings: "#253d40", plazas: "#30464a" };
   for (const name of filledGroups) {
     ctx.fillStyle = fills[name];
     ctx.fill(mapPaths[name]);
   }
-  stroke(mapPaths.paths, "#4a5157", 2.6);
-  stroke(mapPaths.roads, "#505862", 5.5);
-  stroke(mapPaths.major, "#14191f", 15);
-  stroke(mapPaths.major, "#68707a", 10);
-  stroke(mapPaths.major, "#535b64", 7);
+  stroke(mapPaths.paths, "#4c6967", 2.5);
+  stroke(mapPaths.roads, "#506c6e", 5.5);
+  stroke(mapPaths.major, "#142427", 15);
+  stroke(mapPaths.major, "#7d9494", 10);
+  stroke(mapPaths.major, "#506967", 7);
 
   if (showGsi) drawGsi({ scale, centerX, centerY });
-  stroke(boundaryPath, "#a3abb9a0", 1.3 / scale, [5 / scale, 4 / scale]);
+  stroke(boundaryPath, "#aec7c973", 1.1 / scale, [5 / scale, 4 / scale]);
   const hazard = published[scenario.value];
   if (hazard) {
     ctx.fillStyle = scenario.value === "flood" ? "#54adf667" : "#ff98786b";
@@ -474,8 +492,8 @@ function draw() {
   if (route?.path.length > 1) {
     const path = new Path2D();
     trace(path, route.path.flat());
-    stroke(path, "#171f16", 8 / scale);
-    stroke(path, "#d8ef87", 4 / scale);
+    stroke(path, "#102725", 9 / scale);
+    stroke(path, "#dcf184", 4.5 / scale);
   }
   if (scenario.value === "drill") {
     stroke(closurePath, "#30211f", 10 / scale);
@@ -483,13 +501,17 @@ function draw() {
   }
 
   for (const label of labels) {
+    if (scale < .31 && !["Tsukuba Station", "Katsuragi Fureai Forest", "Kokonoe Children’s Center"].includes(label[0])) continue;
     if (view.width < 600 && ["Tsukuba Center", "Gakuenchuo-dori", "Gakuen-higashi-odori"].includes(label[0])) continue;
     const adjusted = [...label];
     if (view.width < 600 && label[0] === "Oshimizu Park") {
-      adjusted[1] = 300;
+      adjusted[1] = 275;
       adjusted[3] = -1;
     }
-    paintLabel(adjusted[0], adjusted[1], adjusted[2], scale, adjusted[3], adjusted[4]);
+    const labelY = adjusted[2] * scale + centerY;
+    if (labelY > 11 && labelY < view.height - 11) {
+      paintLabel(adjusted[0], adjusted[1], adjusted[2], scale, adjusted[3], adjusted[4]);
+    }
   }
 
   customEndPin.hidden = end.value !== "custom-end";
@@ -499,7 +521,7 @@ function draw() {
     const [x, y] = nodes[resolvePoint(id).node];
     const left = x * scale + centerX;
     const top = y * scale + centerY;
-    pin.hidden = left < 12 || top < 12 || left > view.width - 12 || top > view.height - 12;
+    pin.hidden = left < 22 || top < 22 || left > view.width - 22 || top > view.height - 22;
     pin.style.left = `${left}px`;
     pin.style.top = `${top}px`;
   }
@@ -510,13 +532,14 @@ function draw() {
 }
 
 const pins = document.querySelector("#pins");
+const mapPinIcon = document.querySelector("#map-pin-icon");
 const destinationPins = new Map(destinations.map(id => {
   const pin = document.createElement("button");
   pin.className = "pin";
   pin.type = "button";
   pin.title = places[id].name;
   pin.setAttribute("aria-label", `Route to ${places[id].name}`);
-  pin.textContent = "↗";
+  pin.append(mapPinIcon.content.cloneNode(true));
   pin.addEventListener("click", () => {
     if (picking) {
       const field = picking;
@@ -539,7 +562,7 @@ startPin.setAttribute("aria-hidden", "true");
 pins.append(startPin);
 const customEndPin = document.createElement("span");
 customEndPin.className = "pin custom-end";
-customEndPin.textContent = "↗";
+customEndPin.append(mapPinIcon.content.cloneNode(true));
 customEndPin.setAttribute("aria-hidden", "true");
 pins.append(customEndPin);
 
