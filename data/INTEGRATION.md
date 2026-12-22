@@ -1,5 +1,7 @@
 # Wayfinder Data Integration (2026-12-22)
 
+> Application integration update: the current Japan-wide build integrates this handoff's flood replay, risk rules, sources, USGS query and JMA typhoon adapters. The app independently retrieved the national GSI designated-location CSV and verified official flood and tsunami raster responses, USGS, Open-Meteo, JMA regional warning and JMA tsunami bulletin responses in a browser. See the root [README](../README.md) for the current implementation and coverage. The research notes below retain the findings and limitations of the original handoff environment.
+
 ## First: What is already in the repo
 Repository: https://github.com/vusu-aryan/hackathon-disaster-system, inspected at tree `332ab3865ae1fe030a6f93c83a2362ea973d8240` (main HEAD during inspection).
 
