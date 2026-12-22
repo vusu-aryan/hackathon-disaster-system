@@ -1,0 +1,11 @@
+{
+ "title":"Illustrative flood rerouting drill, Tsukuba","event":null,"eventDate":null,
+ "evidenceType":"simulated","historicalObservations":false,
+ "baseHazardSource":"MLIT A31a 2025 maximum-scale inundation (existing repository hazard-data.js)",
+ "timeline":[
+  {"relativeMinutes":0,"phase":"baseline","activeZones":[],"description":"Show baseline route. No flooding is being claimed."},
+  {"relativeMinutes":5,"phase":"scenario","activeZones":["existing-MLIT-A31a-static-polygons"],"description":"Turn on published maximum-scale flood scenario; not measured inundation."},
+  {"relativeMinutes":10,"phase":"reroute","activeZones":["existing-MLIT-A31a-static-polygons"],"description":"Recompute route avoiding mapped zone intersections. Illustrative only."}
+ ],
+ "usage":"Reference the existing TSUKUBA_LAYERS.flood data, do not treat steps as an observed historic hydrograph."
+}

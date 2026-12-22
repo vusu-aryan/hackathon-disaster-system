@@ -35,6 +35,12 @@ Place new files in `data/` or the repository root. The app handles absent files 
 
 Feature properties include `disasterType`, `evidenceType`, `severity`, `source`, `sourceUrl`, `observedAt`, `validFrom`, `validUntil`, and `description`. Closures require `roadClosed: true`, `accessibility: "closed"` or `classification: "confirmed-closed"`, plus confirmed or simulated evidence. Observed earthquake epicenters are shown as points; they never imply a road closure. Static susceptibility is estimated exposure. Replay features cannot enter current mode.
 
+### Supplied disaster-data handoff
+
+The original research package is in [`data/`](data/), including the [integration notes](data/INTEGRATION.md), source inventory, risk rules, illustrative replay timeline and standalone API adapters. The integration notes describe the earlier Tsukuba-only snapshot. The Japan-wide app already has built-in earthquake, weather, evacuation and replay implementations. The supplied timeline records an illustrative flood scenario in its original format; the station closure drill remains the playable replay. The standalone API helpers are available for further source work. Missing GeoJSON deliverables and unverified upstream endpoints are documented in the handoff.
+
+The supplied live patch is in [`live-integration/`](live-integration/) and is loaded by `station-demo.html`, which has the legacy map and routing interface it targets. Run `node live-integration/test.mjs` to check its adapters with mock responses.
+
 ### Data coverage and limitations
 
 - Japan-wide map, search and designation data; detailed bundled vector hazard intersection and road graph are centered on Tsukuba (approximately 5 km × 2 km). The nationwide official MLIT flood imagery is displayed as a static raster; raster pixels are not used for routing. Other regions need vector hazard coverage for local risk-aware routing. On-demand routing depends on the reachability and size limits of the public OSM/Overpass services.

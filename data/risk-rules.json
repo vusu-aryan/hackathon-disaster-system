@@ -1,0 +1,13 @@
+{
+ "version":"1.0","status":"illustrative-unvalidated","objective":"Order routes by estimated exposure, NOT claim safe evacuation",
+ "evidenceOrder":["confirmed","observed","forecast","static","simulated","unknown"],
+ "rules":[
+  {"id":"confirmed-closure","disasterType":"all","condition":"Road identity matches an authoritative current closure feature","action":"exclude edge","confidence":"source dependent","warning":"Do not map anonymous social media reports to confirmed closures."},
+  {"id":"flood-depth","disasterType":"flood","condition":"Road intersects official static flood polygon","action":"assign exposure penalty; if depth class >=0.5m then avoid in demonstration","confidence":"unvalidated heuristic","warning":"Official inundation is modeled maximum scenario, NOT observed current water; road elevation and protection unknown."},
+  {"id":"flood-observed","disasterType":"flood","condition":"Observed flood extent intersects segment","action":"flag high risk, prefer alternative","confidence":"limited by image and observation date","warning":"Extent alone cannot prove passability or predict future flood."},
+  {"id":"earthquake","disasterType":"earthquake","condition":"Earthquake epicenter within arbitrary proximity radius","action":"show advisory only, never auto-close","confidence":"unvalidated heuristic","warning":"Magnitude, depth and epicenter do not prove segment damage; use authoritative inspected closures."},
+  {"id":"tsunami","disasterType":"tsunami","condition":"Coastal route intersects official tsunami inundation susceptibility zone","action":"avoid for illustrative coastal evacuation when possible","confidence":"scenario dependent","warning":"No tsunami arrival-time prediction, no assurance inland route is reachable; follow official evacuation instructions."},
+  {"id":"typhoon","disasterType":"typhoon","condition":"Forecast wind gust >=25 m/s or hourly precipitation >=30 mm at sampled location","action":"display elevated weather-exposure warning; do not auto-close","confidence":"unvalidated thresholds","warning":"Point forecast resolution and terrain effects prevent street-level validation; not official alert thresholds."}
+ ],
+ "fallback":"If data missing or route cannot avoid hazards, state no verified safe route and direct users to official instructions."
+}

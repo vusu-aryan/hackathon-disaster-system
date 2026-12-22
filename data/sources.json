@@ -1,0 +1,180 @@
+{
+  "checkedOn": "2026-12-22",
+  "verificationEnvironment": "Public web verification and repository GitHub connector; local runtime has no DNS access to remote API hosts",
+  "sources": [
+    {
+      "name": "Repository flood polygons",
+      "url": "https://github.com/vusu-aryan/hackathon-disaster-system/blob/main/hazard-data.js",
+      "upstream": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-A31a-2025.html",
+      "format": "projected bespoke JS geometry",
+      "area": "Tsukuba Station approx 5km x 2km",
+      "license": "CC BY 4.0, attribution required",
+      "tested": "repository file fetched",
+      "limitation": "Already bundled; missing per-feature flood depths; not WGS84 GeoJSON or live observed flood"
+    },
+    {
+      "name": "MLIT A31a Ibaraki maximum-scale flood GeoJSON ZIP 10",
+      "url": "https://nlftp.mlit.go.jp/ksj/gml/data/A31a/A31a-25/A31a-25_08_10_GEOJSON.zip",
+      "format": "ZIP/GeoJSON",
+      "area": "Ibaraki",
+      "auth": "none documented",
+      "tested": "repo rebuild source URLs verified, ZIP retrieval not possible here",
+      "limitation": "static worst-case not actual flooding"
+    },
+    {
+      "name": "MLIT A31a Ibaraki maximum-scale flood GeoJSON ZIP 20",
+      "url": "https://nlftp.mlit.go.jp/ksj/gml/data/A31a/A31a-25/A31a-25_08_20_GEOJSON.zip",
+      "format": "ZIP/GeoJSON",
+      "area": "Ibaraki",
+      "auth": "none documented",
+      "tested": "repo rebuild source URLs verified, ZIP retrieval not possible here",
+      "limitation": "static worst-case not actual flooding"
+    },
+    {
+      "name": "GSI emergency evacuation locations flood",
+      "url": "https://cyberjapandata.gsi.go.jp/xyz/skhb01/{z}/{x}/{y}.geojson",
+      "example": "https://cyberjapandata.gsi.go.jp/xyz/skhb01/10/910/403.geojson",
+      "format": "GeoJSON FeatureCollection tile",
+      "area": "Japan participating municipalities",
+      "auth": "none documented",
+      "cors": "not verified in browser",
+      "updates": "municipal publication schedule, not real-time",
+      "license": "Government of Japan Standard Terms of Use 2.0",
+      "tested": "official tile URL verified; direct download blocked by runtime DNS",
+      "limitation": "availability and suitability only as municipality submitted"
+    },
+    {
+      "name": "GSI earthquake evacuation",
+      "url": "https://cyberjapandata.gsi.go.jp/xyz/skhb04/{z}/{x}/{y}.geojson",
+      "format": "GeoJSON",
+      "auth": "none documented",
+      "tested": "official catalog",
+      "limitation": "designation not opening status"
+    },
+    {
+      "name": "GSI tsunami evacuation",
+      "url": "https://cyberjapandata.gsi.go.jp/xyz/skhb05/{z}/{x}/{y}.geojson",
+      "format": "GeoJSON",
+      "auth": "none documented",
+      "tested": "official catalog",
+      "limitation": "designation not opening status"
+    },
+    {
+      "name": "USGS recent earthquakes",
+      "url": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson",
+      "format": "GeoJSON FeatureCollection",
+      "schema": "metadata.generated,metadata.count,features[].id,features[].geometry.coordinates [lon,lat,depthKm],features[].properties.mag,time,place,mmi,cdi,url",
+      "auth": "none",
+      "cors": "not directly tested",
+      "updates": "near real-time as reports update",
+      "coverage": "worldwide",
+      "license": "USGS public domain generally; check service terms",
+      "tested": "actual JSON returned through web on 2026-12-22",
+      "limitation": "not JMA seismic intensity; USGS coverage not complete for small Japan events"
+    },
+    {
+      "name": "USGS Japan earthquake query",
+      "url": "https://earthquake.usgs.gov/fdsnws/event/1/query",
+      "example": "https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&minlatitude=24&maxlatitude=46&minlongitude=122&maxlongitude=154&minmagnitude=2.5",
+      "format": "GeoJSON",
+      "auth": "none",
+      "tested": "same schema supported by confirmed USGS feed; exact parameterized request not independently retrieved"
+    },
+    {
+      "name": "JMA earthquake list",
+      "url": "https://www.jma.go.jp/bosai/quake/data/list.json",
+      "format": "JSON array",
+      "auth": "none documented",
+      "tested": "HTTP JSON response visible through web, body fields not verified",
+      "limitation": "data contract and CORS need browser test"
+    },
+    {
+      "name": "JMA tsunami list",
+      "url": "https://www.jma.go.jp/bosai/tsunami/data/list.json",
+      "format": "JSON",
+      "auth": "none documented",
+      "tested": "not retrieved",
+      "limitation": "do not invent active alerts or arrival estimates"
+    },
+    {
+      "name": "JMA tsunami warning coastal zones",
+      "url": "https://www.jma.go.jp/bosai/common/const/geojson/tsunami.json",
+      "format": "GeoJSON",
+      "auth": "none documented",
+      "tested": "documented by third-party, not retrieved",
+      "limitation": "coastal warning area boundaries not inundation polygons"
+    },
+    {
+      "name": "Open-Meteo forecast",
+      "url": "https://api.open-meteo.com/v1/forecast",
+      "example": "https://api.open-meteo.com/v1/forecast?latitude=36.083&longitude=140.111&hourly=precipitation,wind_speed_10m,wind_gusts_10m&timezone=Asia%2FTokyo&forecast_days=3",
+      "format": "JSON hourly.time,precipitation,wind_speed_10m,wind_gusts_10m",
+      "auth": "none for noncommercial",
+      "cors": "provider declares supported",
+      "updates": "weather model dependent",
+      "coverage": "global including Japan",
+      "license": "CC BY 4.0; noncommercial free tier",
+      "tested": "provider docs verified; request not retrieved in runtime",
+      "limitation": "forecasts not official JMA warnings or observations"
+    },
+    {
+      "name": "OSM walking graph",
+      "url": "https://www.openstreetmap.org/copyright",
+      "format": "repository projected JS graph",
+      "coverage": "Tsukuba demo only",
+      "license": "ODbL 1.0",
+      "tested": "build-map.py fetched",
+      "limitation": "not current closure or accessibility database"
+    },
+    {
+      "name": "NASA Worldview/GIBS",
+      "url": "https://gibs.earthdata.nasa.gov/",
+      "format": "raster imagery/WMTS",
+      "tested": "not tested",
+      "limitation": "imagery is not confirmed inundation without interpretation and time validation"
+    },
+    {
+      "name": "Copernicus Sentinel-1",
+      "url": "https://dataspace.copernicus.eu/",
+      "format": "SAR scenes",
+      "tested": "not tested",
+      "limitation": "processing, auth and coverage timing prohibit immediate live flood polygons"
+    },
+    {
+      "name": "JMA typhoon current target list",
+      "url": "https://www.jma.go.jp/bosai/typhoon/data/targetTc.json",
+      "format": "JSON",
+      "auth": "none documented",
+      "tested": "URL described by 2026 third party; live response not retrieved",
+      "limitation": "cannot confirm JSON shape or current storms"
+    },
+    {
+      "name": "JMA typhoon forecast",
+      "url": "https://www.jma.go.jp/bosai/typhoon/data/{tcCode}/forecast.json",
+      "format": "JSON",
+      "tested": "URL described by 2026 third party; live response not retrieved",
+      "limitation": "validate nested forecast coordinates and forecast timestamp before visualizing"
+    },
+    {
+      "name": "GSI MLIT maximum-scale flood raster",
+      "url": "https://disaportaldata.gsi.go.jp/raster/01_flood_l2_shinsuisihin_data/{z}/{x}/{y}.png",
+      "format": "PNG tiles",
+      "tested": "documented in MLIT technical PDF; not retrieved",
+      "limitation": "scenario depth classes from raster; not vector or current observed flood"
+    },
+    {
+      "name": "2015 Joso historical inundation observation",
+      "url": "https://www.gsi.go.jp/REPORT/JIHO/vol128-abst-11.html",
+      "format": "interpreted aerial photo inundation maps / study",
+      "tested": "historical GSI publication found",
+      "limitation": "machine-readable time-series not obtained; separate from scenario replay"
+    },
+    {
+      "name": "NASA GIBS WMTS capabilities",
+      "url": "https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/getCapabilities.xml",
+      "format": "XML; imagery tiles via WMTS",
+      "tested": "NASA docs confirmed; not retrieved",
+      "limitation": "satellite imagery only; not inundation-confirmation or closures"
+    }
+  ]
+}
