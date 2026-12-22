@@ -55,6 +55,23 @@ function geometryPoints(g) {
   const collect = c => !Array.isArray(c) ? [] : typeof c[0]==='number' ? [c] : c.flatMap(collect);
   return collect(g.coordinates);
 }
+function validGeometry(g) {
+  const point=p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90;
+  const line=c=>Array.isArray(c)&&c.length>=2&&c.every(point);
+  const polygon=c=>Array.isArray(c)&&c.length>0&&c.every(r=>Array.isArray(r)&&r.length>=3&&r.every(point));
+  if(!g)return false;
+  const c=g.coordinates;
+  switch(g.type){
+    case 'Point':return point(c);
+    case 'MultiPoint':return Array.isArray(c)&&c.length>0&&c.every(point);
+    case 'LineString':return line(c);
+    case 'MultiLineString':return Array.isArray(c)&&c.length>0&&c.every(line);
+    case 'Polygon':return polygon(c);
+    case 'MultiPolygon':return Array.isArray(c)&&c.length>0&&c.every(polygon);
+    case 'GeometryCollection':return Array.isArray(g.geometries)&&g.geometries.length>0&&g.geometries.every(validGeometry);
+    default:return false;
+  }
+}
 
 export function graphFromBundled(map) {
   const nodes=map.nodes.map(unproject), edges=[];
@@ -92,6 +109,7 @@ export function graphFromOSM(elements,bounds) {
     for (let i=1;i<way.nodes.length;i++) {
       const a=way.nodes[i-1], b=way.nodes[i];
       if (!coords.has(a)||!coords.has(b)||same(coords.get(a),coords.get(b))) continue;
+      if (!inBounds(coords.get(a),bounds)||!inBounds(coords.get(b),bounds)) continue;
       edges.push({a:node(a),b:node(b),way:way.id,index:edges.length,meters:distance(coords.get(a),coords.get(b)),walk,drive,direction,speed,name:t.name||''});
     }
   }
@@ -109,16 +127,64 @@ export function snap(graph,coord,mode,max=150) {
   }
   return best===null?null:{node:best,distance:nearest};
 }
+function snapCandidates(graph,coord,mode) {
+  const closest=snap(graph,coord,mode);
+  if(!closest)return [];
+  const candidates=[];
+  // Nearby disconnected footways are common at stations. Consider closely spaced
+  // alternatives while keeping the route endpoints within the disclosed snap limit.
+  const limit=Math.min(150,closest.distance+30);
+  for(let node=0;node<graph.nodes.length;node++){
+    if(!graph.adjacency[node].some(e=>mode==='walk'?e.walk:e.drive))continue;
+    const gap=distance(coord,graph.nodes[node]);if(gap<=limit)candidates.push({node,distance:gap});
+  }
+  return candidates.sort((a,b)=>a.distance-b.distance);
+}
+function components(graph,mode) {
+  graph.componentCache??={};
+  if(graph.componentCache[mode])return graph.componentCache[mode];
+  const ids=new Int32Array(graph.nodes.length).fill(-1);let component=0;
+  for(let node=0;node<ids.length;node++){
+    if(ids[node]!==-1)continue;
+    const pending=[node];ids[node]=component;
+    while(pending.length){const current=pending.pop();for(const edge of graph.adjacency[current]){
+      if((mode==='walk'?edge.walk:edge.drive)&&ids[edge.to]===-1){ids[edge.to]=component;pending.push(edge.to);}
+    }}
+    component++;
+  }
+  return graph.componentCache[mode]=ids;
+}
+function selectSnaps(graph,origin,targets,mode) {
+  const ids=components(graph,mode),origins=snapCandidates(graph,origin,mode);
+  const destinations=targets.map(target=>({target,candidates:snapCandidates(graph,target.coord,mode)}));
+  let best=null;
+  for(const first of origins){
+    const ends=new Map();let minimum=Infinity;
+    for(const {target,candidates} of destinations){
+      const nearest=candidates.find(candidate=>ids[candidate.node]===ids[first.node]);
+      if(nearest){if(!ends.has(nearest.node))ends.set(nearest.node,{...target,snap:nearest});minimum=Math.min(minimum,nearest.distance);}
+    }
+    if(ends.size&&first.distance+minimum<(best?.score??Infinity))best={first,ends,score:first.distance+minimum};
+  }
+  return best;
+}
 export function normalizeFeatures(collection,defaults={}) {
   const features=Array.isArray(collection)?collection:Array.isArray(collection?.features)?collection.features:collection?.type==='Feature'?[collection]:[];
-  return features.filter(f=>f?.geometry && geometryPoints(f.geometry).length && geometryPoints(f.geometry).every(p=>Number.isFinite(p[0])&&Number.isFinite(p[1])&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90))
+  return features.filter(f=>validGeometry(f?.geometry))
     .map(f=>({...f,type:'Feature',properties:{...defaults,...Object.fromEntries(Object.entries(f.properties||{}).filter(([,v])=>v!==null&&v!==undefined))}}));
 }
 const ranks={unknown:0,moderate:1,high:2,observed:3,closed:4};
-export function riskClass(properties,geometryType) {
+export function combineAssessors(first,second) {
+  return (index,eta)=>{
+    const a=first(index,eta),b=second(index,eta);
+    return {risk:ranks[a.risk]>=ranks[b.risk]?a.risk:b.risk,sources:[...a.sources,...b.sources]};
+  };
+}
+export function riskClass(properties,geometryType,at=Date.now()) {
   const p=properties||{}, evidence=p.evidenceType, severity=p.severity;
-  if ((evidence==='confirmed'||evidence==='simulated')&&(p.roadClosed===true||p.accessibility==='closed'||p.classification==='confirmed-closed')) return 'closed';
-  if (evidence==='observed'&&(p.roadExposure===true||['Polygon','MultiPolygon','LineString','MultiLineString'].includes(geometryType))) return 'observed';
+  const stale=['observed','confirmed'].includes(evidence)&&!p.validUntil&&p.observedAt&&at-Date.parse(p.observedAt)>24*60*60*1000;
+  if ((evidence==='confirmed'||evidence==='simulated')&&(p.roadClosed===true||p.accessibility==='closed'||p.classification==='confirmed-closed')) return stale?'high':'closed';
+  if (evidence==='observed'&&!stale&&(p.roadExposure===true||['Polygon','MultiPolygon','LineString','MultiLineString'].includes(geometryType))) return 'observed';
   if (['static','forecast','observed','confirmed','simulated'].includes(evidence)) {
     if (['high','extreme'].includes(severity)) return 'high';
     if (severity==='moderate') return 'moderate';
@@ -126,7 +192,7 @@ export function riskClass(properties,geometryType) {
   return 'unknown';
 }
 export function assess(graph,features,at=Date.now()) {
-  const active=features.map(f=>({feature:f,rank:riskClass(f.properties,f.geometry.type),bounds:extent(geometryPoints(f.geometry))}));
+  const active=features.map(f=>({feature:f,rank:riskClass(f.properties,f.geometry.type,at),bounds:extent(geometryPoints(f.geometry))}));
   const matches=new Map();
   for (const edge of graph.edges) {
     const a=graph.nodes[edge.a], b=graph.nodes[edge.b], bounds=extent([a,b]);
@@ -152,10 +218,9 @@ class MinQueue {
   pop(){const head=this.items[0],tail=this.items.pop();if(!this.items.length)return head;let index=0;while(index*2+1<this.items.length){let child=index*2+1;if(this.items[child+1]?.cost<this.items[child].cost)child++;if(this.items[child].cost>=tail.cost)break;this.items[index]=this.items[child];index=child;}this.items[index]=tail;return head;}
 }
 export function route(graph,origin,targets,mode,riskAt,aware=true,rules={}) {
-  const first=snap(graph,origin,mode);
-  if(!first)return null;
-  const ends=new Map();
-  for(const target of targets){const nearest=snap(graph,target.coord,mode);if(nearest&&!ends.has(nearest.node))ends.set(nearest.node,{...target,snap:nearest});}
+  const snaps=selectSnaps(graph,origin,targets,mode);
+  if(!snaps)return null;
+  const {first,ends}=snaps;
   const queue=new MinQueue(), costs=new Map([[first.node,0]]), previous=new Map(), elapsed=new Map([[first.node,0]]);
   queue.push({node:first.node,cost:0});
   while(queue.items.length){

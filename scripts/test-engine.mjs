@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {assess,buildGraph,distance,graphFromBundled,graphFromOSM,normalizeFeatures,riskClass,route,touches,unproject} from '../engine.js';
 import {illustrativeReplay,localHazards,siteSuitable} from '../data.js';
+import {projectedPixel,sampleSegment,mappedPixel} from '../raster.js';
 
 const a=[140,36], b=[140.001,36], c=[140.002,36], d=[140.001,36.001];
 const nodes=[a,b,c,d];
@@ -40,11 +41,26 @@ test('walking and driving apply road restrictions and driving respects one-way d
   assert.equal(route(directed,b,[{coord:a}],'drive',risk),null);
   assert.ok(route(directed,b,[{coord:a}],'walk',risk));
 });
+test('a disconnected nearby stub can snap to the adjacent connected network',()=>{
+  const points=[[140,36],[140.00001,36],[140.0001,36],[140.001,36]];
+  const edges=[[0,1],[2,3]].map(([a,b],index)=>({a,b,index,walk:true,meters:distance(points[a],points[b])}));
+  const local=buildGraph(points,edges,[139,35,141,37],'Test');
+  const result=route(local,points[0],[{coord:points[3]}],'walk',assess(local,[]));
+  assert.equal(result.startSnap.node,2);assert.ok(result.startSnap.distance<12);
+});
 test('null properties, malformed coordinates and unavailable destinations are handled',()=>{
   assert.equal(normalizeFeatures({features:[feature(box,null),feature({type:'Point',coordinates:[null,36]}, {})]}, {evidenceType:'static'}).length,1);
   assert.equal(route(graph,a,[{coord:[145,40]}],'walk',assess(graph,[])),null);
   assert.equal(siteSuitable({properties:{disasterTypes:['flood','earthquake']}},['flood','earthquake']),true);
   assert.equal(siteSuitable({properties:{disasterTypes:['flood','storm-surge']}},['typhoon']),false);
+});
+test('official raster sampling detects colored inundation cells along a road',()=>{
+  const pixels=[];
+  sampleSegment([254.3,10.1],[258.8,10.1],(x,y)=>{pixels.push([x,y]);return false;});
+  assert.deepEqual(pixels,[[254,10],[255,10],[256,10],[257,10],[258,10]]);
+  assert.equal(mappedPixel(new Uint8Array([255,216,192,255]),0),true);
+  assert.equal(mappedPixel(new Uint8Array([255,216,192,0]),0),false);
+  const [x,y]=projectedPixel([140.02,36.087]);assert.equal(Math.floor(x/256),29128);assert.equal(Math.floor(y/256),12857);
 });
 const map=vm.runInNewContext(fs.readFileSync(new URL('../tsukuba-map.js',import.meta.url),'utf8')+'\nTSUKUBA_MAP');
 const published=vm.runInNewContext(fs.readFileSync(new URL('../hazard-data.js',import.meta.url),'utf8')+'\nTSUKUBA_LAYERS');

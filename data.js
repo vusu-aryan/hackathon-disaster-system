@@ -5,7 +5,9 @@ export const SOURCES={
   mlit:'https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-A31a-2025.html',
   usgs:'https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php',
   weather:'https://open-meteo.com/en/docs',
-  jma:'https://www.jma.go.jp/bosai/'
+  jma:'https://www.jma.go.jp/bosai/',
+  tsunami:'https://www.jma.go.jp/bosai/map.html?contents=tsunami',
+  typhoon:'https://www.jma.go.jp/bosai/map.html?contents=typhoon'
 };
 export async function json(url,timeout=12000,cache='default') {
   const response=await fetch(url,{signal:AbortSignal.timeout(timeout),cache});
@@ -32,7 +34,7 @@ export function illustrativeReplay(map) {
 export async function loadHandoffs() {
   const names=['flood-hazard.geojson','tsunami-hazard.geojson','earthquake-hazard.geojson','typhoon-hazard.geojson','evacuation-sites.geojson','historical-replay.json','risk-rules.json','sources.json'];
   const files=Object.fromEntries(await Promise.all(names.map(async name=>[name,await optional(name)])));
-  const hazards=names.slice(0,4).flatMap(name=>normalizeFeatures(files[name],{disasterType:name.split('-')[0],evidenceType:'static',severity:'unknown'}));
+  const hazards=names.slice(0,4).flatMap(name=>normalizeFeatures(files[name],{disasterType:name.split('-')[0],evidenceType:'unknown',severity:'unknown'}));
   const sites=normalizeFeatures(files['evacuation-sites.geojson']);
   return {hazards,sites,replay:files['historical-replay.json'],rules:files['risk-rules.json']||{},sources:files['sources.json'],available:names.filter(n=>files[n])};
 }
@@ -42,7 +44,7 @@ export async function loadOfficialSites() {
 }
 export function siteTypes(feature) {
   const p=feature.properties||{};
-  const types=Array.isArray(p.disasterTypes)?p.disasterTypes:Array.isArray(p.applicableDisasters)?p.applicableDisasters:typeof p.disasterType==='string'?[p.disasterType]:[];
+  const types=[p.disasterTypes,p.applicableDisasterTypes,p.applicableDisasters,p.supportedDisasters].find(Array.isArray)||(typeof p.disasterType==='string'?[p.disasterType]:[]);
   const result=new Set(types.map(t=>String(t).toLowerCase()));
   if(p.disaster1==1)result.add('flood'); if(p.disaster2==1)result.add('landslide'); if(p.disaster3==1)result.add('storm-surge');
   if(p.disaster4==1)result.add('earthquake'); if(p.disaster5==1)result.add('tsunami'); if(p.disaster7==1)result.add('urban-flood');
@@ -58,6 +60,16 @@ export async function earthquakes() {
   const data=await json('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson');
   if(!data.metadata?.generated||Date.now()-data.metadata.generated>15*60*1000)throw new Error('Earthquake feed stale');
   return normalizeFeatures(data).filter(f=>f.geometry.type==='Point'&&inBounds(f.geometry.coordinates,[122,23,154,47])).map(f=>({...f,properties:{...f.properties,disasterType:'earthquake',evidenceType:'observed',severity:'unknown',source:'USGS earthquake feed',sourceUrl:f.properties.url||SOURCES.usgs,observedAt:new Date(f.properties.time).toISOString(),description:f.properties.title||'Recorded earthquake epicenter'}}));
+}
+export async function tsunamiBulletin() {
+  const data=await json('https://www.jma.go.jp/bosai/tsunami/data/list.json');
+  if(!Array.isArray(data))throw new Error('Unexpected tsunami bulletin format');
+  const latest=data.filter(item=>Number.isFinite(Date.parse(item.rdt))).sort((a,b)=>Date.parse(b.rdt)-Date.parse(a.rdt))[0];
+  if(!latest)return {latest:null,feature:null};
+  const reported=Date.parse(latest.rdt),recent=Date.now()-reported<24*60*60*1000;
+  const coordinates=String(latest.cod||'').match(/^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)/);
+  const feature=recent&&coordinates?{type:'Feature',geometry:{type:'Point',coordinates:[Number(coordinates[2]),Number(coordinates[1])]},properties:{disasterType:'tsunami',evidenceType:'observed',severity:'unknown',source:'JMA tsunami bulletin',sourceUrl:SOURCES.tsunami,observedAt:latest.rdt,description:`${latest.en_ttl||'Tsunami bulletin'} — reported earthquake source, not inundation extent`}}:null;
+  return {latest:{title:latest.en_ttl||latest.ttl,area:latest.en_anm||latest.anm,reported:latest.rdt,recent},feature};
 }
 export async function weather(coord) {
   const [longitude,latitude]=coord;
@@ -120,14 +132,8 @@ export async function roadNetwork(map,mode,points) {
   const bounds=[Math.min(...xs)-pad,Math.min(...ys)-pad,Math.max(...xs)+pad,Math.max(...ys)+pad];
   const [w,s,e,n]=bounds;
   const query=`[out:json][timeout:20];way[highway](${s},${w},${n},${e});out body;>;out skel qt;`;
-  try{
-    const data=await json(`https://overpass.kumi.systems/api/interpreter?data=${encodeURIComponent(query)}`,30000);
-    if(data.remark||!data.elements?.length)throw new Error('No road data');
-    const graph=graphFromOSM(data.elements,bounds);
-    if(!graph.edges.length)throw new Error('No walkable or drivable network');
-    cachedNetwork=graph;return graph;
-  }catch{
-    if((e-w)*(n-s)>.0025)throw new Error('Road network service unavailable for this area.');
+  if((e-w)*(n-s)<=.0025){
+    try{
     const response=await fetch(`https://api.openstreetmap.org/api/0.6/map?bbox=${bounds.join(',')}`,{signal:AbortSignal.timeout(25000)});
     if(!response.ok)throw new Error('Road network service unavailable.');
     const document=new DOMParser().parseFromString(await response.text(),'text/xml');
@@ -135,5 +141,15 @@ export async function roadNetwork(map,mode,points) {
     for(const way of document.querySelectorAll('way'))elements.push({type:'way',id:Number(way.getAttribute('id')),nodes:[...way.querySelectorAll('nd')].map(n=>Number(n.getAttribute('ref'))),tags:Object.fromEntries([...way.querySelectorAll('tag')].map(t=>[t.getAttribute('k'),t.getAttribute('v')]))});
     const graph=graphFromOSM(elements,bounds); if(!graph.edges.length)throw new Error('No mapped road network.');
     cachedNetwork=graph;return graph;
+    }catch{/* Use Overpass if the small official OSM extract is unavailable. */}
+  }
+  try{
+    const data=await json(`https://overpass.kumi.systems/api/interpreter?data=${encodeURIComponent(query)}`,30000);
+    if(data.remark||!data.elements?.length)throw new Error('No road data');
+    const graph=graphFromOSM(data.elements,bounds);
+    if(!graph.edges.length)throw new Error('No walkable or drivable network');
+    cachedNetwork=graph;return graph;
+  }catch{
+    throw new Error('Local road network service unavailable or area too large. Try a closer route.');
   }
 }

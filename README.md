@@ -13,7 +13,8 @@
 ## How the app works
 
 - `engine.js` — a WGS84 road graph, segment-to-geometry intersections, evidence-aware classification and Dijkstra routing. Confirmed road closures and observed/high-risk segments are excluded from recommended routes. Moderate-risk segments are penalized by a default factor of 3. Unknown-accessibility roads may be included and explicitly remain unverified. Time-limited geometries are assessed at approximate arrival time.
-- `data.js` — adapters for the bundled MLIT susceptibility data, GSI emergency evacuation sites, USGS earthquake observations, Open-Meteo point forecasts, JMA regional warning headlines, local OSM networks and incoming GeoJSON datasets.
+- `data.js` — adapters for the bundled MLIT susceptibility data, GSI emergency evacuation sites, USGS earthquake observations, Open-Meteo point forecasts, JMA regional warning headlines and tsunami bulletin references, local OSM networks and incoming GeoJSON datasets.
+- `raster.js` — approximate road-segment sampling of official flood and tsunami susceptibility rasters at zoom 15 outside the bundled vector coverage. Mapped colored inundation cells are classified as estimated high exposure. Transparent or unavailable tiles remain unknown.
 - `main.js` — Leaflet map rendering, layer and timeline controls, route comparison, site search, GPS tracking and route recalculation. GPS guidance is approximate, browser-dependent path guidance.
 - `gsi-sites.json` — 115,997 designated emergency evacuation locations from the official GSI public national CSV, downloaded 22 December 2026. Data is static and designation-specific. Local authorities control actual opening and evacuation instructions.
 - `local-road-network.json` — OpenStreetMap road-network extract for the bundled Tsukuba area, including vehicle-access and one-way tags. Regenerate using `scripts/build-road-network.py` and the OSM map extracts documented below.
@@ -33,7 +34,7 @@ Place new files in `data/` or the repository root. The app handles absent files 
 | `sources.json` | Source documentation associated with the handoff |
 | `live-api-adapters.js` | Optional ES module exporting `fetchHazards()` returning GeoJSON or an `adapters` array of async functions or `{ load() }` objects |
 
-Feature properties include `disasterType`, `evidenceType`, `severity`, `source`, `sourceUrl`, `observedAt`, `validFrom`, `validUntil`, and `description`. Closures require `roadClosed: true`, `accessibility: "closed"` or `classification: "confirmed-closed"`, plus confirmed or simulated evidence. Observed earthquake epicenters are shown as points; they never imply a road closure. Static susceptibility is estimated exposure. Replay features cannot enter current mode.
+Feature properties include `disasterType`, `evidenceType`, `severity`, `source`, `sourceUrl`, `observedAt`, `validFrom`, `validUntil`, and `description`. Closures require `roadClosed: true`, `accessibility: "closed"` or `classification: "confirmed-closed"`, plus confirmed or simulated evidence. A confirmed closure with an observation older than 24 hours and no explicit validity end is treated as estimated high exposure. Observed earthquake epicenters and tsunami bulletin source locations are shown as points; they never imply a road closure. Static susceptibility is estimated exposure. Replay features cannot enter current mode.
 
 ### Supplied disaster-data handoff
 
@@ -43,9 +44,9 @@ The supplied live patch is in [`live-integration/`](live-integration/) and is lo
 
 ### Data coverage and limitations
 
-- Japan-wide map, search and designation data; detailed bundled vector hazard intersection and road graph are centered on Tsukuba (approximately 5 km × 2 km). The nationwide official MLIT flood imagery is displayed as a static raster; raster pixels are not used for routing. Other regions need vector hazard coverage for local risk-aware routing. On-demand routing depends on the reachability and size limits of the public OSM/Overpass services.
-- USGS provides earthquake epicenters, Open-Meteo supplies forecast weather at the selected location, and JMA supplies regional warning headlines with freshness checks. These sources do not establish actual road conditions. Additional verified hazard geometries and JMA tsunami/typhoon feeds can be integrated through the handoff.
-- Walking uses an approximate 75 m/min pace. Driving respects common mapped road access and one-way tags, with approximate speed estimates. Turn restrictions, lane-level data, traffic, and real-world access are not verified. Endpoints may snap to a nearby road node; the gap is disclosed when substantial.
+- Japan-wide map, search and designation data; detailed bundled vector hazard intersection and road graph are centered on Tsukuba (approximately 5 km × 2 km). Official nationwide flood and tsunami rasters supplement local route assessment where vector coverage is unavailable. Pixel sampling at zoom 15 approximates susceptibility and can miss very narrow features. Raster tiles preserve the publishers' hazard map colors. Transparent or unavailable tiles remain unknown. On-demand routing depends on the reachability and size limits of the public OSM/Overpass services.
+- USGS provides earthquake epicenters, Open-Meteo supplies forecast weather at the selected location, and JMA supplies regional warning headlines and recent tsunami bulletin references with freshness checks. These sources do not establish actual road conditions. Additional verified hazard geometries and JMA typhoon track feeds can be integrated through the handoff.
+- Walking uses an approximate 75 m/min pace. Driving respects common mapped road access and one-way tags, with approximate speed estimates. Turn restrictions, lane-level data, traffic, and real-world access are not verified. Endpoints may snap to a nearby road node in a connected network; the gap is disclosed when substantial.
 - The prototype does not guarantee safe routes or evacuation-site access. Verify official emergency instructions from local authorities and JMA. It may return no viable route when mapped hazards, road access or available data prevent a recommendation.
 
 ## Run and test
