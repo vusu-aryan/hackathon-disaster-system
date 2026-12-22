@@ -1,144 +1,94 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#111215">
-<title>Wayfinder · Tsukuba Station</title>
-<link rel="stylesheet" href="style.css?v=de154d3">
-<script src="tsukuba-map.js" defer></script>
-<script src="hazard-data.js" defer></script>
-<script src="app.js?v=de154d3" defer></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f8fafc">
+  <title>Wayfinder · Disaster navigation in Japan</title>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="wayfinder.css?v=1">
+  <script src="vendor/leaflet/leaflet.js" defer></script>
+  <script src="tsukuba-map.js" defer></script>
+  <script src="hazard-data.js" defer></script>
+  <script type="module" src="main.js?v=1"></script>
 </head>
 <body>
-<svg class="icon-definitions" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg">
-  <symbol id="icon-mark" viewBox="0 0 24 24"><path d="M20.5 3.5 14 20l-3.2-6.8L4 10l16.5-6.5Z"/><path d="m10.8 13.2 4.8-4.8"/></symbol>
-  <symbol id="icon-book" viewBox="0 0 24 24"><path d="M12 7c-3-2-6-2-9-1v13c3-1 6-1 9 1 3-2 6-2 9-1V6c-3-1-6-1-9 1Zm0 0v13"/></symbol>
-  <symbol id="icon-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5"/><path d="M12 3v3m9 6h-3m-6 9v-3m-9-6h3"/></symbol>
-  <symbol id="icon-layers" viewBox="0 0 24 24"><path d="m3 9 9-5 9 5-9 5-9-5Zm0 4 9 5 9-5m-18 4 9 5 9-5"/></symbol>
-  <symbol id="icon-bookmark" viewBox="0 0 24 24"><path d="M6 5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v15l-6-4-6 4V5Z"/></symbol>
-  <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M8 6h10v10"/></symbol>
-  <symbol id="icon-play" viewBox="0 0 24 24"><path d="m8 5 12 7-12 7V5Z"/></symbol>
-  <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
-  <symbol id="icon-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
-  <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
-  <symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></symbol>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0">
+  <symbol id="logo" viewBox="0 0 24 24"><path d="M21 3 14.8 21 11 13 3 9.2 21 3Z"/><path d="m11 13 5-5"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></symbol>
+  <symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></symbol>
+  <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+  <symbol id="swap" viewBox="0 0 24 24"><path d="M8 3v17m-4-4 4 4 4-4M16 21V4m-4 4 4-4 4 4"/></symbol>
+  <symbol id="walk" viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="m7 21 3-7 2-6 3 5 4 1m-7-6-4 3-3 1m5 2 6 7"/></symbol>
+  <symbol id="car" viewBox="0 0 24 24"><path d="m5 9 2-5h10l2 5M5 9H4a1 1 0 0 0-1 1v7h18v-7a1 1 0 0 0-1-1H5Zm0 8v3m14-3v3M7 13h1m8 0h1"/></symbol>
+  <symbol id="shelter" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8M5 10v11h14V10M9 21v-7h6v7"/><path d="M12 7v4m-2-2h4"/></symbol>
+  <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18"/></symbol>
+  <symbol id="flood" viewBox="0 0 24 24"><path d="M3 15c3-3 6 3 9 0s6 3 9 0M3 20c3-3 6 3 9 0s6 3 9 0M4 10l8-7 8 7M7 8v5m10-5v5"/></symbol>
+  <symbol id="quake" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
+  <symbol id="tsunami" viewBox="0 0 24 24"><path d="M2 19c6 0 7-4 9-8 3-7 9-6 11-2-4-2-7 0-6 4 1 3 4 4 6 3M2 22h20"/></symbol>
+  <symbol id="wind" viewBox="0 0 24 24"><path d="M3 8h13a3 3 0 1 0-3-3M2 12h18a2 2 0 1 1-2 2M4 16h8a3 3 0 1 1-3 3"/></symbol>
+  <symbol id="mountain" viewBox="0 0 24 24"><path d="m2 20 8-15 6 10 3-5 3 10H2Z"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="m8 5 12 7-12 7V5Z"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></symbol>
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-5L3 9m0-5v5h5m-4 4a8 8 0 0 0 14 5l3-3m0 5v-5h-5"/></symbol>
+  <symbol id="layers" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5M3 18l9 5 9-5"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="nav" viewBox="0 0 24 24"><path d="m3 3 18 9-8 3-3 7L3 3Z"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
 </svg>
-<template id="map-pin-icon"><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg></template>
-<a class="skip-link" href="#planner-title">Skip to route planner</a>
-<header class="masthead">
-  <div class="brand"><span class="mark"><svg class="icon" aria-hidden="true"><use href="#icon-mark"/></svg></span> Wayfinder</div>
-  <div class="header-actions">
-    <span class="status"><i aria-hidden="true"></i> Planning preview</span>
-    <button type="button" class="guide-link" id="guide"><svg class="icon" aria-hidden="true"><use href="#icon-book"/></svg> Preparedness</button>
-  </div>
+<a class="skip" href="#planner">Skip to route planner</a>
+<div id="map" role="region" aria-label="Interactive Japan map"></div>
+<header class="topbar">
+  <a class="brand" href="./" aria-label="Wayfinder home"><span class="logo"><svg><use href="#logo"/></svg></span><span>wayfinder<span class="brand-period">.</span></span></a>
+  <div class="top-actions"><span class="coverage-pill"><span class="dot"></span> Japan</span><button type="button" id="about" class="plain icon-btn" aria-label="Data sources and emergency guidance" title="Data sources and emergency guidance"><svg><use href="#info"/></svg></button></div>
 </header>
-<main class="workspace">
-  <section class="map-area" aria-labelledby="map-title">
-    <header class="map-heading">
-      <span class="station-code" aria-label="Station code TX20">TX<span>20</span></span>
-      <div><h1 id="map-title">Tsukuba Station</h1><p class="map-context"><span lang="ja">つくば駅</span><span aria-hidden="true">·</span> Ibaraki, Japan</p><span class="mobile-status">Planning preview</span></div>
-      <div class="map-heading-actions">
-        <a class="mobile-plan" href="#planner-title">Plan route <svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg></a>
-        <button type="button" id="run-simulation"><svg class="icon" aria-hidden="true"><use href="#icon-play"/></svg><span>Run simulation</span></button>
-      </div>
-    </header>
-    <section class="simulation-strip" aria-label="Simulation progress">
-      <ol class="stages" aria-label="Simulation stages"><li>Original route</li><li id="hazard-stage">Closure</li><li id="result-stage">Detour</li></ol>
-      <p id="simulation-status" role="status">See the original route, then watch the selected hazard take effect.</p>
-      <dl id="simulation-comparison" hidden>
-        <div><dt>Original</dt><dd id="original-distance"></dd></div>
-        <div><dt>With scenario</dt><dd id="scenario-distance"></dd></div>
-      </dl>
-    </section>
-    <div class="map" id="map" role="region" tabindex="0" aria-label="Tsukuba Station map. Drag or use arrow keys to pan. Press Enter to select the map center while placing a pin.">
-      <canvas id="canvas" aria-hidden="true"></canvas>
-      <svg id="route-overlay" aria-hidden="true"><defs><mask id="route-mask" maskUnits="userSpaceOnUse" x="-10000" y="-10000" width="20000" height="20000"><path id="route-trace" pathLength="1"/></mask></defs>
-        <g id="route-transform"><path id="baseline-line"/><g mask="url(#route-mask)"><path id="route-casing"/><path id="active-line"/></g><path id="closure-casing"/><path id="closure-line"/></g>
-      </svg>
-      <div class="north" aria-label="North is up"><span>N</span><span class="north-arrow" aria-hidden="true"></span></div>
-      <div class="pins" id="pins"></div>
-      <div class="map-prompt" id="map-prompt" hidden>
-        <span id="pick-instruction"></span><button type="button" id="cancel-pick">Cancel</button>
-      </div>
-      <div class="map-controls" role="group" aria-label="Map controls">
-        <button id="zoom-in" aria-label="Zoom in" title="Zoom in"><svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg></button>
-        <button id="zoom-out" aria-label="Zoom out" title="Zoom out"><svg class="icon" aria-hidden="true"><use href="#icon-minus"/></svg></button>
-        <button id="reset" aria-label="Center on Tsukuba Station" title="Center on Tsukuba Station"><svg class="icon" aria-hidden="true"><use href="#icon-target"/></svg></button>
-      </div>
-      <div class="scale" id="scale" aria-hidden="true"></div>
+<section class="layers" aria-label="Disaster layers and time mode">
+  <div class="layer-row" role="group" aria-label="Disaster types">
+    <button type="button" class="layer-chip flood" data-type="flood" aria-pressed="true"><svg><use href="#flood"/></svg>Flood</button>
+    <button type="button" class="layer-chip earthquake" data-type="earthquake" aria-pressed="false"><svg><use href="#quake"/></svg>Earthquake</button>
+    <button type="button" class="layer-chip tsunami" data-type="tsunami" aria-pressed="false"><svg><use href="#tsunami"/></svg>Tsunami</button>
+    <button type="button" class="layer-chip typhoon" data-type="typhoon" aria-pressed="false"><svg><use href="#wind"/></svg>Typhoon</button>
+    <button type="button" class="layer-chip landslide" data-type="landslide" aria-pressed="false"><svg><use href="#mountain"/></svg>Landslide</button>
+  </div>
+  <div class="modes" role="group" aria-label="Data mode"><button data-mode="static" aria-pressed="true">Static maps</button><button data-mode="current" aria-pressed="false">Current</button><button data-mode="forecast" aria-pressed="false">Forecast</button><button data-mode="replay" aria-pressed="false">Replay</button></div>
+</section>
+<div class="toast" id="toast" role="status" hidden></div>
+<aside class="sheet" id="planner" aria-labelledby="planner-title">
+  <button id="sheet-toggle" class="sheet-handle" type="button" aria-expanded="true" aria-label="Collapse route panel"><span></span></button>
+  <div class="sheet-title"><div><div class="eyebrow">EVACUATION NAVIGATION</div><h1 id="planner-title">Plan your route</h1><span class="quick-summary" id="quick-summary" aria-live="polite"></span></div><button type="button" class="primary quick-evac" id="quick-evacuate"><svg><use href="#shelter"/></svg>Find site</button><button type="button" class="plain icon-btn panel-collapse" id="panel-collapse" aria-label="Collapse route panel" title="Collapse route panel"><svg><use href="#chevron"/></svg></button></div>
+  <div class="sheet-body" id="sheet-body">
+    <div class="transport" role="group" aria-label="Transportation mode"><button data-transport="walk" aria-pressed="true"><svg><use href="#walk"/></svg>Walking</button><button data-transport="drive" aria-pressed="false"><svg><use href="#car"/></svg>Driving</button></div>
+    <div class="stops">
+      <div class="stop-row"><span class="origin-dot"></span><div class="stop-input"><label for="origin-input">From</label><div class="field-wrap"><input id="origin-input" autocomplete="off" placeholder="Search or pin location" value="Tsukuba Station"><button type="button" class="plain icon-btn" id="pin-origin" aria-label="Select starting point on map" title="Select on map"><svg><use href="#pin"/></svg></button></div><div class="suggestions" id="origin-results" hidden></div></div></div>
+      <button type="button" id="swap" class="plain swap icon-btn" aria-label="Swap origin and destination" title="Swap locations"><svg><use href="#swap"/></svg></button>
+      <div class="stop-row"><span class="destination-dot"><svg><use href="#pin"/></svg></span><div class="stop-input"><label for="destination-input">To</label><div class="field-wrap"><input id="destination-input" autocomplete="off" placeholder="Search or pin destination" value="Central Park"><button type="button" class="plain icon-btn" id="pin-destination" aria-label="Select destination on map" title="Select on map"><svg><use href="#pin"/></svg></button></div><div class="suggestions" id="destination-results" hidden></div></div></div>
     </div>
-    <footer class="map-footer">
-      <div class="map-tools">
-        <div class="legend" aria-label="Map legend"><span id="original-key" hidden><i class="original-key"></i> Original route</span><span id="planned-key"><i class="route-key"></i> <span id="route-legend">Route</span></span><span id="hazard-key"><i class="closed-key"></i> <span id="hazard-legend">Excluded area or path</span></span><span><i class="site-key"></i> Destination</span></div>
-        <button type="button" id="map-style" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-layers"/></svg> GSI basemap</button>
-      </div>
-      <div class="map-sources"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a><a href="https://geoshape.ex.nii.ac.jp/ka/resource/08220.html" target="_blank" rel="noopener noreferrer">CODH boundaries</a><a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener noreferrer" id="gsi-credit" hidden>GSI tiles</a></div>
-    </footer>
-  </section>
-  <aside class="panel" aria-labelledby="planner-title">
-    <header class="planner-header">
-      <h2 id="planner-title" tabindex="-1">Plan a walking route</h2>
-      <p>Choose a scenario and two places in Tsukuba.</p>
-    </header>
-    <section class="scenario" aria-labelledby="scenario-label">
-      <label for="scenario" class="field-label" id="scenario-label">Disaster scenario</label>
-      <select id="scenario" aria-describedby="alert-text">
-        <option value="flood">Flood inundation · MLIT</option>
-        <option value="landslide">Landslide warning areas · MLIT</option>
-        <option value="drill" selected>Station path closure · Simulated</option>
-        <option value="none">No hazard · Compare</option>
-      </select>
-      <div class="scenario-status">
-        <p id="alert-text" role="status"></p>
-        <button type="button" id="show-hazard">Show mapped zones <svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg></button>
-      </div>
-    </section>
-    <section class="planner" aria-label="Route locations and result">
-      <div class="stops">
-        <div class="stop">
-          <span class="stop-marker" aria-hidden="true">A</span>
-          <div class="stop-field"><label for="start">From</label><select id="start"></select></div>
-          <button type="button" class="stop-action" id="pick-start">Pin start</button>
-        </div>
-        <div class="stop">
-          <span class="stop-marker" aria-hidden="true">B</span>
-          <div class="stop-field"><label for="end">To</label><select id="end"></select></div>
-          <button type="button" class="stop-action" id="pick-end">Pin destination</button>
-        </div>
-      </div>
-      <button type="button" class="text-button" id="locate"><svg class="icon" aria-hidden="true"><use href="#icon-target"/></svg> Use my location</button>
-      <p id="location-status" class="feedback" role="status"></p>
-      <div id="result" class="result" aria-live="polite" aria-atomic="true"></div>
-      <a class="mobile-map-link" href="#map">View route on map <svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg></a>
-      <div class="save-actions">
-        <button type="button" id="save-route"><svg class="icon" aria-hidden="true"><use href="#icon-bookmark"/></svg> Save route</button>
-        <button type="button" id="open-route" hidden>Open saved</button>
-        <button type="button" id="clear-route" hidden>Delete saved</button>
-      </div>
-      <p id="save-status" class="feedback" role="status"></p>
-    </section>
-    <div class="official">
-      <svg class="icon" aria-hidden="true"><use href="#icon-info"/></svg>
-      <div>
-        <p>Published hazard zones are for planning. Check city alerts for current conditions and evacuation instructions.</p>
-        <a href="https://www.city.tsukuba.lg.jp/kurashi/anshin/bousai/1000602.html" target="_blank" rel="noopener noreferrer">Tsukuba City hazard maps <svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg></a>
-      </div>
-    </div>
-  </aside>
-</main>
-<dialog id="preparedness" aria-labelledby="guide-title">
-  <form method="dialog"><button class="close" aria-label="Close preparedness guide"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button></form>
-  <h2 id="guide-title">Preparedness in Tsukuba</h2>
-  <p>For a real emergency, check Tsukuba City’s evacuation information and follow official instructions.</p>
-  <ul>
-    <li><a href="https://www.city.tsukuba.lg.jp/kurashi/anshin/bousai/1000602.html" target="_blank" rel="noopener noreferrer">City hazard maps and disaster guide</a></li>
-    <li><a href="https://www.city.tsukuba.lg.jp/material/files/group/4/mape_kizi.pdf" target="_blank" rel="noopener noreferrer">English disaster prevention guide (May 2026)</a></li>
-    <li><a href="https://www.city.tsukuba.lg.jp/material/files/group/4/mape_tizu.pdf" target="_blank" rel="noopener noreferrer">English city hazard map (May 2026)</a></li>
-    <li><a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-A31a-2025.html" target="_blank" rel="noopener noreferrer">MLIT A31a flood inundation areas (2025)</a></li>
-    <li><a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-A33-2025.html" target="_blank" rel="noopener noreferrer">MLIT A33 landslide warning areas (2025)</a></li>
-    <li><a href="https://geoshape.ex.nii.ac.jp/ka/resource/08220.html" target="_blank" rel="noopener noreferrer">CODH Geoshape, 2020 census boundaries</a></li>
-  </ul>
-</dialog>
+    <button class="locate-link" id="locate" type="button"><svg><use href="#target"/></svg>Use my location</button>
+    <button class="primary find" type="button" id="evacuate"><svg><use href="#shelter"/></svg>Find evacuation site<svg class="tail"><use href="#chevron"/></svg></button>
+    <section id="replay-controls" hidden><div class="section-title"><h2 id="replay-title">Illustrative replay</h2><span class="evidence-tag simulated" id="replay-badge">Simulation</span></div><div class="timeline"><button id="replay-play" class="icon-btn plain" aria-label="Play replay"><svg><use href="#play"/></svg></button><input type="range" id="replay-slider" min="0" max="1" value="0" aria-label="Replay timeline"><span id="replay-label">Before closure</span></div><p class="muted small" id="replay-detail">Synthetic example for demonstration. Separate from live information.</p></section>
+    <section id="route-result" aria-live="polite" aria-label="Route recommendation"><div class="route-loading">Calculating route…</div></section>
+    <div class="mode-note" id="mode-note"><svg><use href="#info"/></svg><div><strong>Static susceptibility</strong><p>Published hazard zones indicate potential exposure.</p></div></div>
+    <section id="jma-summary" hidden></section>
+    <section id="weather-summary" hidden></section>
+    <div class="action-row"><button class="secondary" id="fit-route" type="button"><svg><use href="#globe"/></svg>View route</button><button class="secondary" id="navigate" type="button"><svg><use href="#nav"/></svg>Start GPS</button></div>
+    <section id="gps-guidance" hidden aria-live="polite"></section>
+    <details class="data-details"><summary>Data coverage and sources <svg><use href="#chevron"/></svg></summary><div id="source-summary" class="source-summary">Loading source information…</div><button id="refresh" class="secondary" type="button"><svg><use href="#refresh"/></svg>Refresh data</button></details>
+    <div class="prototype"><svg><use href="#info"/></svg><div><strong>Planning prototype</strong><p>Road accessibility and safety are unverified. Follow your municipality and <a href="https://www.jma.go.jp/bosai/" target="_blank" rel="noopener">official JMA instructions</a>.</p></div></div>
+  </div>
+  <div class="sheet-footer"><span class="dot"></span><span id="coverage-status">Tsukuba road network</span><a href="station-demo.html">Offline demo</a></div>
+</aside>
+<div class="map-actions" aria-label="Map controls">
+  <button id="national" type="button" class="map-btn" title="View all Japan" aria-label="View all Japan"><svg><use href="#globe"/></svg></button>
+  <button id="center" type="button" class="map-btn" title="Center on Tsukuba" aria-label="Center on Tsukuba"><svg><use href="#target"/></svg></button>
+  <div class="map-stack"><button id="zoom-in" type="button" class="map-btn" aria-label="Zoom in"><svg><use href="#plus"/></svg></button><button id="zoom-out" type="button" class="map-btn" aria-label="Zoom out"><svg><use href="#minus"/></svg></button></div>
+  <button id="map-layer" type="button" class="map-btn" title="Change base map" aria-label="Change base map"><svg><use href="#layers"/></svg></button>
+</div>
+<div class="map-legend" aria-label="Road risk legend"><button type="button" id="legend-toggle" class="legend-title" aria-expanded="false">ROAD ACCESSIBILITY <svg><use href="#chevron"/></svg></button><div class="legend-items"><span><i class="legend-line route"></i>Recommended</span><span><i class="legend-line closed"></i>Confirmed closure</span><span><i class="legend-line observed"></i>Observed exposure</span><span><i class="legend-line high"></i>Estimated high</span><span><i class="legend-line moderate"></i>Estimated moderate</span><span><i class="legend-line unknown"></i>Unknown</span></div></div>
+<div id="pick-banner" class="pick-banner" hidden><span id="pick-message">Click the map</span><button type="button" id="cancel-pick" class="plain icon-btn" aria-label="Cancel map selection"><svg><use href="#x"/></svg></button></div>
+<dialog id="guide" aria-labelledby="guide-title"><button id="close-guide" class="plain icon-btn close" aria-label="Close"><svg><use href="#x"/></svg></button><h2 id="guide-title">Data and official guidance</h2><p>Wayfinder is a hackathon planning prototype. Verify the latest evacuation instructions, locations, opening status and road conditions through local authorities.</p><ul><li><a href="https://www.jma.go.jp/bosai/" target="_blank" rel="noopener">Japan Meteorological Agency</a> · Weather and disaster warnings</li><li><a href="https://www.gsi.go.jp/bousaichiri/hinanbasho.html" target="_blank" rel="noopener">GSI designated emergency evacuation sites</a></li><li><a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">Japan hazard map portal</a></li><li><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap road data (ODbL)</a></li></ul><a href="station-demo.html">Open the original Tsukuba offline demonstration</a></dialog>
 </body>
 </html>

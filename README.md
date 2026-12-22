@@ -1,4 +1,74 @@
-# Wayfinder · Tsukuba Station
+# Wayfinder · Japan disaster navigation
+
+[Open the live site](https://vusu-aryan.github.io/hackathon-disaster-system/). The project is a free, browser-based hackathon planning prototype. It opens on a Japan-wide interactive map with a ready-to-run demonstration in Tsukuba, Ibaraki. Deployments use GitHub Pages from the root of `main`.
+
+## Demonstrate
+
+1. Open the app and choose **Walking** or **Driving**. Select your start and destination through the search fields, a map pin or GPS. The default route is Tsukuba Station to Central Park.
+2. Toggle disaster types and the **Static maps**, **Current**, **Forecast** or **Replay** mode. The controls distinguish published susceptibility, observed conditions, model forecasts, and replay.
+3. Select **Find evacuation site** to choose a reachable GSI-designated emergency location for the selected hazards. Sites have applicable hazard designations, but their opening status is unverified.
+4. Select **Replay**, then play the station drill. The fictional closure changes the walking route from approximately 350 m to 595 m. The original route remains visible as a grey comparison. The replay is explicitly simulated and isolated from live routes.
+5. Select **View all Japan** to explore the national map. Local routes near other Japanese locations can request an OpenStreetMap graph on demand, within a 5 km planning radius. The original offline Tsukuba demo remains available at `station-demo.html` and includes the existing saved route workflow.
+
+## How the app works
+
+- `engine.js` — a WGS84 road graph, segment-to-geometry intersections, evidence-aware classification and Dijkstra routing. Confirmed road closures and observed/high-risk segments are excluded from recommended routes. Moderate-risk segments are penalized by a default factor of 3. Unknown-accessibility roads may be included and explicitly remain unverified. Time-limited geometries are assessed at approximate arrival time.
+- `data.js` — adapters for the bundled MLIT susceptibility data, GSI emergency evacuation sites, USGS earthquake observations, Open-Meteo point forecasts, JMA regional warning headlines, local OSM networks and incoming GeoJSON datasets.
+- `main.js` — Leaflet map rendering, layer and timeline controls, route comparison, site search, GPS tracking and route recalculation. GPS guidance is approximate, browser-dependent path guidance.
+- `gsi-sites.json` — 115,997 designated emergency evacuation locations from the official GSI public national CSV, downloaded 22 December 2026. Data is static and designation-specific. Local authorities control actual opening and evacuation instructions.
+- `local-road-network.json` — OpenStreetMap road-network extract for the bundled Tsukuba area, including vehicle-access and one-way tags. Regenerate using `scripts/build-road-network.py` and the OSM map extracts documented below.
+
+### Integration contract
+
+Place new files in `data/` or the repository root. The app handles absent files and null optional properties, and the **Refresh data** control reloads available handoffs. GeoJSON coordinates are WGS84 `[longitude, latitude]`.
+
+| File | Content |
+| --- | --- |
+| `flood-hazard.geojson` | Static, observed or forecast flood features |
+| `tsunami-hazard.geojson` | Tsunami hazard features |
+| `earthquake-hazard.geojson`, `typhoon-hazard.geojson` | Optional additional hazard features |
+| `evacuation-sites.geojson` | Designated emergency sites with `name`, `id`, `disasterTypes` and source metadata |
+| `historical-replay.json` | `{ "title": "...", "simulated": true, "frames": [{ "label": "...", "features": [] }] }`. Use `simulated: false` only for documented historical data. |
+| `risk-rules.json` | Optional `{ "moderateMultiplier": 3 }` routing weight |
+| `sources.json` | Source documentation associated with the handoff |
+| `live-api-adapters.js` | Optional ES module exporting `fetchHazards()` returning GeoJSON or an `adapters` array of async functions or `{ load() }` objects |
+
+Feature properties include `disasterType`, `evidenceType`, `severity`, `source`, `sourceUrl`, `observedAt`, `validFrom`, `validUntil`, and `description`. Closures require `roadClosed: true`, `accessibility: "closed"` or `classification: "confirmed-closed"`, plus confirmed or simulated evidence. Observed earthquake epicenters are shown as points; they never imply a road closure. Static susceptibility is estimated exposure. Replay features cannot enter current mode.
+
+### Data coverage and limitations
+
+- Japan-wide map, search and designation data; detailed bundled vector hazard intersection and road graph are centered on Tsukuba (approximately 5 km × 2 km). The nationwide official MLIT flood imagery is displayed as a static raster; raster pixels are not used for routing. Other regions need vector hazard coverage for local risk-aware routing. On-demand routing depends on the reachability and size limits of the public OSM/Overpass services.
+- USGS provides earthquake epicenters, Open-Meteo supplies forecast weather at the selected location, and JMA supplies regional warning headlines with freshness checks. These sources do not establish actual road conditions. Additional verified hazard geometries and JMA tsunami/typhoon feeds can be integrated through the handoff.
+- Walking uses an approximate 75 m/min pace. Driving respects common mapped road access and one-way tags, with approximate speed estimates. Turn restrictions, lane-level data, traffic, and real-world access are not verified. Endpoints may snap to a nearby road node; the gap is disclosed when substantial.
+- The prototype does not guarantee safe routes or evacuation-site access. Verify official emergency instructions from local authorities and JMA. It may return no viable route when mapped hazards, road access or available data prevent a recommendation.
+
+## Run and test
+
+Use a local static server from the repository root (ES module imports require HTTP/HTTPS):
+
+```sh
+python -m http.server 8000
+# Open http://localhost:8000/
+node --test scripts/test-engine.mjs
+```
+
+Tests check polygon/line intersection and holes, confirmed closure exclusion, forecast validity, directional road restrictions, malformed and missing data, no-route cases, official site designation checks, and the existing Tsukuba walking/driving examples.
+
+## Sources and licenses
+
+- [GSI designated emergency evacuation sites](https://www.gsi.go.jp/bousaichiri/hinanbasho.html) · [National CSV download page](https://hinanmap.gsi.go.jp/hinanjocp/hinanbasho/koukaidate.html) ([CSV endpoint](https://hinanmap.gsi.go.jp/hinanjocp/defaultFtpData/csv/mergeFromCity_2.csv)). Rebuild: `python scripts/build-evacuation-sites.py mergeFromCity_2.csv gsi-sites.json`.
+- [Japan hazard map portal](https://disaportal.gsi.go.jp/) · national MLIT flood maximum-scale imagery; published static hazard data.
+- [GSI pale tiles](https://maps.gsi.go.jp/development/ichiran.html) · base map.
+- [USGS earthquake feed](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) · observed earthquake locations.
+- [Open-Meteo](https://open-meteo.com/en/docs) · model-based weather forecast (free non-commercial use).
+- [JMA regional disaster guidance](https://www.jma.go.jp/bosai/warning/) · source report headlines and publication times, with direct links to official guidance.
+- [OpenStreetMap](https://www.openstreetmap.org/copyright) · road network and fallback map, ODbL 1.0.
+- [Leaflet](https://leafletjs.com/) · vendored Leaflet 1.9.4 (BSD-2-Clause); license in `vendor/leaflet/LICENSE`.
+
+The original repository documentation and offline data regeneration commands follow.
+
+---
+# Original offline demonstration · Tsukuba Station
 
 [Open the live site](https://vusu-aryan.github.io/hackathon-disaster-system/).
 
